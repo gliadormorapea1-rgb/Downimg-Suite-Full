@@ -284,3 +284,66 @@ def test_visual_hash_distance_is_hamming_distance(tmp_path: Path):
     assert db.visual_hash_distance("0000000000000000", "00000000000000ff") == 8
     db.close()
 
+
+
+@pytest.mark.asyncio
+async def test_safe_fetch_blocks_private_redirect_targets(monkeypatch):
+    from crawler import engine as crawler_engine
+
+    calls = []
+
+    class FakeResponse:
+        status = 302
+        headers = {"Location": "http://127.0.0.1:8080/admin"}
+        content_length = None
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class FakeSession:
+        def get(self, url, **_kwargs):
+            calls.append(url)
+            return FakeResponse()
+
+    def fake_validate(url):
+        if "127.0.0.1" in url:
+            return False, "private redirect blocked"
+        return True, ""
+
+    monkeypatch.setattr(crawler_engine, "validate_public_url", fake_validate)
+    crawler = object.__new__(crawler_engine.WebsiteCrawler)
+
+    with pytest.raises(ValueError, match="private redirect blocked"):
+        await crawler._safe_fetch_text(FakeSession(), "https://example.org/start", 2)
+
+    assert calls == ["https://example.org/start"]
+
+
+def test_robots_policy_blocks_disallowed_pages():
+    import urllib.robotparser
+    from types import SimpleNamespace
+    from crawler.engine import WebsiteCrawler
+
+    crawler = object.__new__(WebsiteCrawler)
+    crawler.config = SimpleNamespace(respect_robots=True)
+    crawler._robots_loaded = True
+    crawler._rp = urllib.robotparser.RobotFileParser()
+    crawler._rp.parse(["User-agent: *", "Disallow: /private"])
+
+    assert crawler._robots_allows("https://example.org/public") is True
+    assert crawler._robots_allows("https://example.org/private/data") is False
+
+
+def test_robots_policy_is_ignored_when_disabled():
+    from types import SimpleNamespace
+    from crawler.engine import WebsiteCrawler
+
+    crawler = object.__new__(WebsiteCrawler)
+    crawler.config = SimpleNamespace(respect_robots=False)
+    crawler._robots_loaded = True
+    crawler._rp = None
+
+    assert crawler._robots_allows("https://example.org/private") is True
