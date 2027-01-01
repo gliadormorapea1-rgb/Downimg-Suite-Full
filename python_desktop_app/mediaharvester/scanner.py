@@ -227,7 +227,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 add_found(url,"video",url)
             try:
                 response=_safe_get(session,url,timeout=25,max_bytes=4*1024*1024)
-            except requests.RequestException: continue
+            except (requests.RequestException, ValueError) as exc:\n                if progress: progress(len(visited),len(found),f"{url} — تعذر جلب الصفحة: {exc}")\n                continue
             direct=classify_url(response.url)
             if direct:
                 if direct in selected: add_found(response.url,direct,url)
