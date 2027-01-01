@@ -100,7 +100,7 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
         "page": "https://example.test/gallery",
     }
 
-    def fake_download(url, kind, root, progress=None, referer=None):
+    def fake_download(url, kind, root, progress=None, referer=None, **_quality_options):
         assert referer == item["page"]
         downloaded.set()
         return root / "Images" / "original.jpg", "sha256", 123
