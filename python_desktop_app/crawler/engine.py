@@ -8,7 +8,7 @@ import urllib.robotparser
 from collections import deque
 from pathlib import Path
 from typing import Callable, Deque, Dict, Set, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import aiohttp
 
@@ -106,20 +106,51 @@ class WebsiteCrawler:
         self.stats = data.get("stats", self.stats)
         return len(self.queue) > 0
 
+    async def _safe_fetch_text(
+        self,
+        session: aiohttp.ClientSession,
+        raw_url: str,
+        timeout_seconds: float,
+        max_bytes: int = 4 * 1024 * 1024,
+    ) -> Tuple[int, str, str, str]:
+        """Fetch text while validating every redirect target against SSRF rules."""
+        current_url = raw_url
+        for _ in range(6):
+            ok, reason = validate_public_url(current_url)
+            if not ok:
+                raise ValueError(reason or f"Blocked URL: {current_url}")
+            timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+            async with session.get(current_url, timeout=timeout, allow_redirects=False) as resp:
+                if resp.status in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("Location")
+                    if not location:
+                        return resp.status, resp.headers.get("Content-Type", "").lower(), "", current_url
+                    current_url = urljoin(current_url, location)
+                    continue
+                content_type = resp.headers.get("Content-Type", "").lower()
+                if resp.content_length is not None and resp.content_length > max_bytes:
+                    raise ValueError(f"Response exceeds {max_bytes} byte limit.")
+                body = await resp.content.read(max_bytes + 1)
+                if len(body) > max_bytes:
+                    raise ValueError(f"Response exceeds {max_bytes} byte limit.")
+                charset = resp.charset or "utf-8"
+                return resp.status, content_type, body.decode(charset, errors="replace"), current_url
+        raise ValueError("Too many HTTP redirects.")
+
     async def _load_robots_async(self, session: aiohttp.ClientSession, root: str) -> None:
         parsed = urlparse(root)
         robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
         self._emit_log("info", f"Checking {robots_url} ...")
         try:
-            timeout = aiohttp.ClientTimeout(total=6)
-            async with session.get(robots_url, timeout=timeout, allow_redirects=True) as resp:
-                if resp.status == 200:
-                    text = await resp.text(errors="replace")
-                    self._rp.parse(text.splitlines())
-                    self._robots_loaded = True
-                    self._emit_log("info", "Loaded robots.txt rules successfully.")
-                else:
-                    self._emit_log("warning", f"robots.txt returned HTTP {resp.status}; continuing politely.")
+            status, _content_type, text, _final_url = await self._safe_fetch_text(
+                session, robots_url, timeout_seconds=6, max_bytes=256 * 1024
+            )
+            if status == 200:
+                self._rp.parse(text.splitlines())
+                self._robots_loaded = True
+                self._emit_log("info", "Loaded robots.txt rules successfully.")
+            else:
+                self._emit_log("warning", f"robots.txt returned HTTP {status}; continuing politely.")
         except Exception as exc:
             self._emit_log("warning", f"robots.txt unavailable ({exc}); continuing politely.")
 
@@ -208,7 +239,7 @@ class WebsiteCrawler:
                     if (
                         self.config.respect_robots
                         and self._robots_loaded
-                        and  self._rp.can_fetch("*", url)
+                        and not self._rp.can_fetch("*", url)
                     ):
                         self._emit_log("warning", f"Skipped by robots.txt: {url}")
                         continue
@@ -310,6 +341,17 @@ class WebsiteCrawler:
             page = None
             try:
                 page = await browser.new_page(user_agent=USER_AGENT)
+
+                async def guard_browser_request(route):
+                    request_url = route.request.url
+                    safe, _reason = validate_public_url(request_url)
+                    if safe:
+                        await route.continue_()
+                    else:
+                        self._emit_log("warning", f"Blocked browser request to restricted URL: {request_url}")
+                        await route.abort("blockedbyclient")
+
+                await page.route("**/*", guard_browser_request)
                 await page.goto(
                     url,
                     wait_until="domcontentloaded",
@@ -344,12 +386,12 @@ class WebsiteCrawler:
                     except Exception:
                         pass
         try:
-            timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
-            async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
-                ctype = resp.headers.get("Content-Type", "").lower()
-                if resp.status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
-                    return await resp.text(errors="replace")
-                self._emit_log("warning", f"HTTP {resp.status} ({ctype or 'unknown'}) for {url}")
+            status, ctype, body, final_url = await self._safe_fetch_text(
+                session, url, timeout_seconds=self.config.request_timeout_seconds
+            )
+            if status == 200 and ("html" in ctype or "xml" in ctype or not ctype):
+                return body
+            self._emit_log("warning", f"HTTP {status} ({ctype or 'unknown'}) for {final_url}")
         except Exception as exc:
             self._emit_log("error", f"HTTP fetch failed for {url}: {exc}")
         return ""
