@@ -1,4 +1,5 @@
 from pathlib import Path
+import pytest
 from threading import Event
 from mediaharvester.db import Store
 from mediaharvester.scanner import classify_url, is_video_page, _extract
@@ -118,3 +119,35 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
     worker.run()
     assert downloaded.is_set()
     assert worker.store.counts().get("done") == 1
+
+
+def test_mediaharvester_blocks_private_redirect_before_following(monkeypatch, tmp_path: Path):
+    from mediaharvester import downloader as downloader_module
+
+    calls = []
+
+    class FakeResponse:
+        status_code = 302
+        headers = {"Location": "http://169.254.169.254/latest/meta-data"}
+
+        def close(self):
+            pass
+
+    def fake_get(url, **_kwargs):
+        calls.append(url)
+        return FakeResponse()
+
+    def fake_validate(url):
+        if "169.254.169.254" in url:
+            return False
+        return True
+
+    monkeypatch.setattr(downloader_module.requests, "get", fake_get)
+    monkeypatch.setattr(downloader_module, "validate_public_url", fake_validate)
+
+    with pytest.raises(ValueError, match="تحويل التنزيل"):
+        downloader_module.download_file(
+            "https://example.org/file.pdf", "pdf", tmp_path, retries=1
+        )
+
+    assert calls == ["https://example.org/file.pdf"]
