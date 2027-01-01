@@ -6,19 +6,22 @@ from threading import Thread
 from PySide6.QtCore import QObject, Signal
 from .scanner import scan_site, is_video_page
 from .db import Store
-from .downloader import download_file, download_video_page
+from .downloader import download_file, download_video_page, ImageQualityFilterError
 from utils.ai_dataset import register_image
 
 class CrawlWorker(QObject):
     log=Signal(str); progress=Signal(int,int); download_progress=Signal(int,int,str)
     pdf_candidates=Signal(object); finished=Signal()
     def __init__(self, urls, kinds, output, max_pages=100, depth=2, sitemap=True,
-                 render_js=True, scroll_steps=8, selected_items=None):
+                 render_js=True, scroll_steps=8, selected_items=None,
+                 min_width=160, min_height=120, min_file_size_bytes=2048):
         super().__init__()
         self.urls=list(urls) if not isinstance(urls,str) else [urls]
         self.kinds=set(kinds); self.output=Path(output); self.max_pages=max_pages; self.depth=depth
         self.sitemap=sitemap; self.render_js=render_js; self.scroll_steps=scroll_steps
         self.selected_items=list(selected_items) if selected_items is not None else None
+        self.min_width=int(min_width); self.min_height=int(min_height)
+        self.min_file_size_bytes=int(min_file_size_bytes)
         self.stop_requested=False
         self.store=Store(self.output/".mediaharvester"/"queue.sqlite3")
     def stop(self): self.stop_requested=True
@@ -36,7 +39,10 @@ class CrawlWorker(QObject):
                 path,digest,size=download_file(
                     job["url"],job["kind"],self.output,
                     progress=lambda done,total:self.download_progress.emit(done,int(total or 0),name),
-                    referer=job.get("page")
+                    referer=job.get("page"),
+                    min_width=self.min_width,
+                    min_height=self.min_height,
+                    min_file_size_bytes=self.min_file_size_bytes
                 )
             self.store.finish(job["id"],path,digest,size)
             if job["kind"]=="image":
@@ -44,6 +50,9 @@ class CrawlWorker(QObject):
                                source_page=job.get("page") or "",source_type="mediaharvester")
             self.download_progress.emit(size,size,path.name)
             self.log.emit(f"اكتمل: {path.name} ({size:,} bytes)")
+        except ImageQualityFilterError as exc:
+            self.store.skip(job["id"],exc)
+            self.log.emit(f"تخطي صورة بسبب الجودة: {job['url']} — {exc}")
         except Exception as exc:
             self.store.fail(job["id"],exc)
             self.log.emit(f"فشل: {job['url']} — {exc}")
@@ -114,9 +123,10 @@ class CrawlWorker(QObject):
                 statuses=self.store.statuses_for_urls(discovered.keys())
                 image_rows=[statuses[u]["status"] for u in expected if u in statuses]
                 done=image_rows.count("done"); failed=image_rows.count("failed")
+                skipped=image_rows.count("skipped")
                 pending=sum(s in ("queued","retry","downloading") for s in image_rows)
-                self.log.emit(f"مراجعة الصور: {done}/{len(expected)} مكتملة؛ فشل {failed}؛ متبقي {pending}.")
-                self.log.emit("اكتمل تنزيل كل الصور المكتشفة." if done==len(expected) and not failed and not pending else "التنزيل غير مكتمل؛ راجع سجل المكتبة أو أعد المحاولة.")
+                self.log.emit(f"مراجعة الصور: {done} مكتملة؛ {skipped} متخطاة لعدم مطابقة الجودة؛ فشل {failed}؛ متبقي {pending}.")
+                self.log.emit("اكتمل فحص الصور وتنزيل المطابق منها." if done+skipped==len(expected) and not failed and not pending else "التنزيل غير مكتمل؛ راجع سجل المكتبة أو أعد المحاولة.")
             self.log.emit("حالة قاعدة البيانات: "+str(self.store.counts()))
         except Exception as exc:
             self.log.emit(f"خطأ عام: {type(exc).__name__}: {exc}")

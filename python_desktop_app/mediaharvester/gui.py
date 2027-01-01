@@ -54,9 +54,15 @@ class MainWindow(QMainWindow):
         opts=QHBoxLayout(); self.pages=QSpinBox(); self.pages.setRange(1,5000); self.pages.setValue(100)
         self.depth=QSpinBox(); self.depth.setRange(0,10); self.depth.setValue(2)
         self.scrolls=QSpinBox(); self.scrolls.setRange(1,30); self.scrolls.setValue(8)
+        self.min_width=QSpinBox(); self.min_width.setRange(0,10000); self.min_width.setValue(160)
+        self.min_height=QSpinBox(); self.min_height.setRange(0,10000); self.min_height.setValue(120)
+        self.min_size=QSpinBox(); self.min_size.setRange(0,100000); self.min_size.setValue(2)
+        self.min_size.setSuffix(" KB")
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
         self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
-        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js)):
+        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),
+                             ("أقل عرض للصورة px",self.min_width),("أقل ارتفاع للصورة px",self.min_height),
+                             ("أقل حجم للصورة",self.min_size),("",self.sitemap),("",self.js)):
             if label: opts.addWidget(QLabel(label))
             opts.addWidget(widget)
         v.addLayout(opts)
@@ -115,7 +121,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self,"تنبيه",details); return
         self.pdf_candidates=[]; self.pdf_table.setRowCount(0); self.pdf_search.clear(); self.pdf_download.setEnabled(False)
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
-            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value()),False)
+            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value(),
+            min_width=self.min_width.value(),min_height=self.min_height.value(),
+            min_file_size_bytes=self.min_size.value()*1024),False)
     def start_worker(self,worker,pdf_mode):
         self.pdf_download_mode=pdf_mode; self.start.setEnabled(False); self.pdf_download.setEnabled(False)
         self.stop.setEnabled(True); self.log.addItem("بدأت المهمة...")

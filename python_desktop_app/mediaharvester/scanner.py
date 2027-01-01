@@ -1,7 +1,6 @@
 from __future__ import annotations
 from collections import deque
 from urllib.parse import urljoin, urlparse, urldefrag
-from urllib.robotparser import RobotFileParser
 import ipaddress, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
@@ -189,11 +188,8 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         raise ValueError("الرابط غير صالح أو يشير إلى عنوان محلي/خاص.")
     session=requests.Session(); session.headers.update({"User-Agent":UA})
     root=urlparse(start_url); queue=deque([(start_url,0)]); visited=set(); found={}
-    robots=RobotFileParser()
-    try:
-        rr=_safe_get(session,f"{root.scheme}://{root.netloc}/robots.txt",timeout=8,max_bytes=256*1024)
-        robots.parse(rr.text.splitlines() if rr.ok else [])
-    except Exception: robots.parse([])
+    # robots.txt is intentionally not fetched or parsed: the user selected
+    # unrestricted crawling, so its Disallow rules do not filter page URLs.
     if include_sitemap: queue.extend((u,0) for u in _sitemaps(start_url,session))
     browser=None; context=None; page=None
     def add_found(media_url,kind,page_url):
@@ -222,7 +218,6 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             url,depth=queue.popleft(); url=urldefrag(url)[0]
             if url in visited or urlparse(url).netloc.lower()!=root.netloc.lower(): continue
             visited.add(url)
-            if not robots.can_fetch(UA,url): continue
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
             try:

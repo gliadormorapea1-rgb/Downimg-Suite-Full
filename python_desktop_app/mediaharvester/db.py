@@ -57,6 +57,10 @@ class Store:
             status = "retry" if row and row["attempts"] < 4 else "failed"
             db.execute("UPDATE jobs SET status=?,error=?,updated=? WHERE id=?",
                        (status, str(error)[:2000], time.time(), job_id))
+    def skip(self, job_id, reason):
+        with self.connect() as db:
+            db.execute("UPDATE jobs SET status='skipped',error=?,updated=? WHERE id=?",
+                       (str(reason)[:2000], time.time(), job_id))
     def reset_interrupted(self):
         with self.connect() as db:
             db.execute("UPDATE jobs SET status='retry',updated=? WHERE status='downloading'", (time.time(),))
