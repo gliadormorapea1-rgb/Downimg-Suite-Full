@@ -431,18 +431,33 @@ class WebsiteCrawler:
                     # Trigger lazy-loaded images and bounded infinite-scroll feeds.
                     previous_height = 0
                     stable_rounds = 0
+                    load_more_clicks = 0
                     scroll_limit = max(1, min(int(self.config.max_scrolls), 12))
                     for _ in range(scroll_limit):
                         height = await page.evaluate("document.body.scrollHeight")
                         await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                         await page.wait_for_timeout(max(100, int(self.config.scroll_pause_ms)))
                         new_height = await page.evaluate("document.body.scrollHeight")
+                        clicked = 0
+                        if load_more_clicks < 5:
+                            clicked = await page.evaluate("""() => {
+                              const rx=/(load more|show more|more results|عرض المزيد|تحميل المزيد|المزيد)/i;
+                              const items=[...document.querySelectorAll('button,[role=button]')].filter(e=>{
+                                const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test([e.innerText,e.getAttribute('aria-label'),e.title].join(' '));
+                              }).slice(0,1);
+                              for(const e of items)e.click();
+                              return items.length;
+                            }""")
+                            if clicked:
+                                load_more_clicks += clicked
+                                await page.wait_for_timeout(500)
                         if new_height <= height or new_height == previous_height:
                             stable_rounds += 1
                         else:
                             stable_rounds = 0
                         previous_height = new_height
-                        if stable_rounds >= 2:
+                        if stable_rounds >= 2 and not clicked:
                             break
                 except Exception as exc:
                     self._emit_log("warning", f"Lazy-load scrolling ended early: {exc}")
