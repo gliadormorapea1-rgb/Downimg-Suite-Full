@@ -1,6 +1,7 @@
 """Async streaming image downloader with SHA-256 deduplication and paired .txt writer."""
 import asyncio
 import hashlib
+import os
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urljoin
@@ -13,6 +14,16 @@ from utils.config import CrawlConfig
 from utils.security import safe_join, sanitize_filename_segment, validate_public_url
 from utils.ai_dataset import register_image
 
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    """Replace a file only after its complete contents have been written."""
+    temp_path = path.with_name(f".{path.name}.{os.getpid()}.{id(data)}.part")
+    try:
+        temp_path.write_bytes(data)
+        temp_path.replace(path)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def format_metadata_txt(record: Dict, occurrences=None) -> str:
@@ -149,7 +160,7 @@ class ImageDownloader:
             self.db.add_occurrence(int(existing["id"]), candidate)
             occ = self.db.get_occurrences(int(existing["id"]))
             txt_path = safe_join(Path(self.config.output_dir), existing["txt_file_path"])
-            txt_path.write_text(format_metadata_txt(existing, occ), encoding="utf-8")
+            _atomic_write(txt_path, format_metadata_txt(existing, occ).encode("utf-8"))
             return "duplicate", existing
 
         category = sanitize_filename_segment(candidate.get("section_heading") or "Uncategorized")
@@ -161,7 +172,7 @@ class ImageDownloader:
 
         img_path = safe_join(cat_dir, filename)
         txt_path = safe_join(cat_dir, txt_filename)
-        img_path.write_bytes(data)
+        _atomic_write(img_path, data)
 
         record = {
             **candidate,
@@ -181,7 +192,7 @@ class ImageDownloader:
             "source_license": candidate.get("source_license", ""),
             "license_url": candidate.get("license_url", ""),
         }
-        txt_path.write_text(format_metadata_txt(record), encoding="utf-8")
+        _atomic_write(txt_path, format_metadata_txt(record).encode("utf-8"))
         self.db.insert_image(record)
         register_image(
             img_path, Path(self.config.output_dir) / "AI_Dataset",
