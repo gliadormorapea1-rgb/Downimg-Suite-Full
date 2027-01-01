@@ -48,7 +48,7 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q tests
 
-      - name: Build both desktop applications and setup installer
+      - name: Build unified desktop application and setup installer
         shell: cmd
         run: build_windows.bat
 
@@ -56,8 +56,7 @@ jobs:
         shell: pwsh
         run: |
           $required = @(
-            "dist/DownimgNext/DownimgNext.exe",
-            "dist/MediaHarvester/MediaHarvester.exe",
+            "dist/DownimgSuite/DownimgSuite.exe",
             "dist/installer/DownimgSuite-Setup.exe"
           )
           foreach ($file in $required) {
@@ -73,8 +72,7 @@ jobs:
           name: Downimg-Suite-Windows-x64
           path: |
             python_desktop_app/dist/installer/DownimgSuite-Setup.exe
-            python_desktop_app/dist/DownimgNext/
-            python_desktop_app/dist/MediaHarvester/
+            python_desktop_app/dist/DownimgSuite/
           if-no-files-found: error
           compression-level: 6
           retention-days: 30
