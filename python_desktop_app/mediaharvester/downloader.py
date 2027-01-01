@@ -1,6 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import urljoin, urlparse, unquote
 import hashlib, mimetypes, os, re, time
 import requests
 from .scanner import UA, validate_public_url
@@ -36,9 +36,26 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
             if referer:
                 headers["Referer"] = referer
             if offset: headers["Range"] = f"bytes={offset}-"
-            with requests.get(url, stream=True, timeout=(15, timeout), headers=headers) as response:
-                if not validate_public_url(str(response.url)):
+            request_url = url
+            response = None
+            for _hop in range(6):
+                if not validate_public_url(request_url):
                     raise ValueError("تم رفض تحويل التنزيل إلى عنوان غير عام")
+                response = requests.get(
+                    request_url, stream=True, timeout=(15, timeout),
+                    headers=headers, allow_redirects=False,
+                )
+                if response.status_code not in (301, 302, 303, 307, 308):
+                    break
+                location = response.headers.get("Location")
+                response.close()
+                if not location:
+                    raise ValueError("تحويل التنزيل لا يحتوي على عنوان وجهة")
+                request_url = urljoin(request_url, location)
+            else:
+                raise ValueError("تجاوز التنزيل الحد المسموح من التحويلات")
+
+            with response:
                 if offset and response.status_code == 206:
                     mode = "ab"
                 else:
