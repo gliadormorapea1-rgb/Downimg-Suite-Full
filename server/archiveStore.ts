@@ -6,6 +6,20 @@ import path from 'node:path';
 import type { ImageRecord, LogEntry } from '../src/types/crawler';
 import { normalizeSearchText, safeResolveWithin, sanitizeArchiveName, sanitizeSegment } from './security';
 
+async function atomicWriteFile(
+  targetPath: string,
+  data: Buffer | string,
+  encoding?: BufferEncoding
+): Promise<void> {
+  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.part`;
+  try {
+    await fsp.writeFile(tempPath, data, encoding ? { encoding } : undefined);
+    await fsp.rename(tempPath, targetPath);
+  } finally {
+    await fsp.rm(tempPath, { force: true }).catch(() => {});
+  }
+}
+
 export interface SearchFilterOptions {
   query?: string;
   category?: string;
@@ -236,8 +250,8 @@ export class ArchiveStore {
 
     const imgDiskPath = safeResolveWithin(categoryDir, imageFilename);
     const txtDiskPath = safeResolveWithin(categoryDir, txtFilename);
-    await fsp.writeFile(imgDiskPath, imageBuffer);
-    await fsp.writeFile(txtDiskPath, formatPairedTxtContent(record), 'utf-8');
+    await atomicWriteFile(imgDiskPath, imageBuffer);
+    await atomicWriteFile(txtDiskPath, formatPairedTxtContent(record), 'utf-8');
 
     const relImg = `Images/${safeCategory}/${imageFilename}`;
     const relTxt = `Images/${safeCategory}/${txtFilename}`;
@@ -250,7 +264,7 @@ export class ArchiveStore {
     const parts = record.txtFilePath.split('/');
     if (parts.length !== 3) return;
     const txtDiskPath = safeResolveWithin(this.imagesDir, parts[1], parts[2]);
-    await fsp.writeFile(txtDiskPath, formatPairedTxtContent(record), 'utf-8');
+    await atomicWriteFile(txtDiskPath, formatPairedTxtContent(record), 'utf-8');
   }
 
   async deleteRecord(recordId: string): Promise<ImageRecord | null> {
