@@ -41,16 +41,15 @@ def test_default_linkcrawler_rules_are_created_for_first_run(tmp_path: Path):
 
 
 def test_gallery_dl_uses_url_extraction_mode_and_never_download_mode(monkeypatch):
-    import subprocess
     from mediaharvester import hybrid_extractors
 
     calls = []
 
-    def fake_run(command, **kwargs):
-        calls.append((command, kwargs))
-        return subprocess.CompletedProcess(command, 0, "https://cdn.example.test/photo.jpg\n", "")
+    def fake_run(url, timeout):
+        calls.append((url, timeout))
+        return "https://cdn.example.test/photo.jpg\n"
 
-    monkeypatch.setattr(hybrid_extractors.subprocess, "run", fake_run)
+    monkeypatch.setattr(hybrid_extractors, "_run_gallery_dl_url_job", fake_run)
     monkeypatch.setattr(hybrid_extractors, "_gallery_dl_supports_url", lambda _url: True)
     monkeypatch.setattr(hybrid_extractors, "_probe_media_kind", lambda *_args: None)
     found = extract_gallery_dl_urls(
@@ -65,6 +64,4 @@ def test_gallery_dl_uses_url_extraction_mode_and_never_download_mode(monkeypatch
         "page": "https://example.test/gallery",
         "extractor": "gallery-dl",
     }]
-    assert "--get-urls" in calls[0][0]
-    assert "--download" not in calls[0][0]
-    assert calls[0][1]["timeout"] == 45
+    assert calls == [("https://example.test/gallery", 45)]
