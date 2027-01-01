@@ -129,20 +129,7 @@ def extract_rule_urls(html: str, base_url: str, classify_url, rules_path=None):
             except (re.error, ValueError, TypeError):
                 continue
 
-    # Preserve kind hints without changing the scanner's established return shape.
-    media_result = []
-    for url, kind in media:
-        media_result.append(url)
-        _RULE_KIND_CACHE[url] = kind
-    return list(dict.fromkeys(media_result)), list(dict.fromkeys(links))
-
-
-_RULE_KIND_CACHE: dict[str, str] = {}
-
-
-def take_rule_kind(url: str):
-    """Consume a media kind supplied by a custom rule, if one was specified."""
-    return _RULE_KIND_CACHE.pop(url, None)
+    return list(dict.fromkeys(media)), list(dict.fromkeys(links))
 
 
 def _probe_media_kind(url: str, validate_public_url):
