@@ -4,7 +4,7 @@ from urllib.parse import urljoin, urlparse, urldefrag
 import ipaddress, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
-from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls
+from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls, take_rule_kind
 
 UA = "MediaHarvester/1.1 (+respectful media collection)"
 IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",".tiff"}
@@ -135,13 +135,15 @@ def _extract(html, base):
     for el in soup.find_all(True):
         tag=el.name.lower()
         if tag=="img": continue
-        for attr in ("src","data-src","data-original","data-lazy-src","data-url","data-file","poster","href","data","action","formaction"):
+        for attr in ("src","data-src","data-original","data-lazy-src","data-url","data-file","poster","href","data-href","data-download-url","data","action","formaction"):
             value=el.get(attr)
             if not value: continue
             target=urljoin(base,str(value).strip())
-            if tag=="a" and attr=="href": links.append(target)
-            elif attr in ("action","formaction"): links.append(target)
+            if (tag=="a" and attr=="href") or attr in ("action","formaction","data-href","data-download-url"): links.append(target)
             else: media.append(target)
+        onclick=el.get("onclick") or ""
+        for value in re.findall(r"['\\\"]((?:https?:)?//[^'\\\"]+|/[^'\\\"]+)['\\\"]", onclick):
+            links.append(urljoin(base, value))
         for attr in ("srcset","data-srcset","data-lazy-srcset","data-original-srcset"):
             media.extend(_srcset_urls(el.get(attr),base)[:1])
         style=el.get("style") or ""
@@ -204,7 +206,15 @@ def _browser_extract(page,url,scroll_steps):
         page.wait_for_timeout(700)
         clicked=0
         if load_more_clicks < 5:
-            clicked=page.evaluate(\"\"\"() => {\n              const rx=/(load more|show more|more results|عرض المزيد|تحميل المزيد|المزيد)/i;\n              const items=[...document.querySelectorAll('button,[role=button]')].filter(e=>{\n                const r=e.getBoundingClientRect(),s=getComputedStyle(e);\n                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test([e.innerText,e.getAttribute('aria-label'),e.title].join(' '));\n              }).slice(0,1);\n              for(const e of items)e.click();\n              return items.length;\n            }\"\"\")
+            clicked=page.evaluate("""() => {
+              const rx=/(load more|show more|more results|عرض المزيد|تحميل المزيد|المزيد)/i;
+              const items=[...document.querySelectorAll('button,[role=button]')].filter(e=>{
+                const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test([e.innerText,e.getAttribute('aria-label'),e.title].join(' '));
+              }).slice(0,1);
+              for(const e of items)e.click();
+              return items.length;
+            }""")
             if clicked:
                 load_more_clicks += clicked
                 page.wait_for_timeout(500)
@@ -289,7 +299,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     media.extend(dynamic_media); links.extend(dynamic_links)
                 except Exception: pass
             for raw in media:
-                absolute=urljoin(response.url,raw); kind=classify_url(absolute)
+                absolute=urljoin(response.url,raw); kind=classify_url(absolute) or take_rule_kind(absolute)
                 if "video" in selected and is_video_page(absolute): kind="video"
                 if kind in selected: add_found(absolute,kind,url)
             for raw in links:
