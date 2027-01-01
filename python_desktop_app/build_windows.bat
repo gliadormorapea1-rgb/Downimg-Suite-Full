@@ -40,7 +40,7 @@ if exist "dist\DownimgSuite" rmdir /s /q "dist\DownimgSuite"
 if exist "dist\DownimgSuite" (echo [ERROR] Cannot clear old build output.& goto :error)
 
 echo [4/6] Building the unified application...
-"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name DownimgSuite --distpath dist --workpath build\DownimgSuite --paths . --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all fitz --collect-all yt_dlp --collect-all requests --collect-all certifi suite_main.py
+"%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name DownimgSuite --distpath dist --workpath build\DownimgSuite --paths . --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all fitz --collect-all yt_dlp --collect-all imageio_ffmpeg --collect-all requests --collect-all certifi suite_main.py
 if errorlevel 1 goto :error
 
 echo [5/6] Bundling Chromium...
