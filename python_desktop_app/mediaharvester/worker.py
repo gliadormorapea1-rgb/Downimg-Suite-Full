@@ -5,6 +5,7 @@ from queue import Queue
 from threading import Thread
 from PySide6.QtCore import QObject, Signal
 from .scanner import scan_site, is_video_page
+from .hybrid_extractors import ensure_rules_file
 from .db import Store
 from .downloader import download_file, download_video_page, ImageQualityFilterError
 from utils.ai_dataset import register_image
@@ -60,6 +61,8 @@ class CrawlWorker(QObject):
     def run(self):
         try:
             self.store.reset_interrupted()
+            rules_path = ensure_rules_file()
+            self.log.emit(f"قواعد استخراج الروابط المخصصة (يمكن تعديلها): {rules_path}")
             if self.selected_items is not None:
                 pdfs=self.selected_items
                 self.store.enqueue_selected(pdfs)
