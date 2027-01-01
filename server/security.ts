@@ -24,8 +24,11 @@ export function isPrivateIpv4(ip: string): boolean {
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 192 && b === 168) return true; // 192.168.0.0/16
-  if (a === 192 && b === 0 && parts[2] === 2) return true; // TEST-NET-1
+  if (a === 192 && b === 0) return true; // IETF protocol assignments and TEST-NET-1
+  if (a === 192 && b === 88 && parts[2] === 99) return true; // deprecated 6to4 relay anycast
   if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a === 198 && b === 51 && parts[2] === 100) return true; // TEST-NET-2
+  if (a === 203 && b === 0 && parts[2] === 113) return true; // TEST-NET-3
   if (a >= 224) return true; // multicast & reserved
   return false;
 }
@@ -55,6 +58,7 @@ export function isPrivateIpv6(ip: string): boolean {
   if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA fc00::/7
   if (normalized.startsWith('ff')) return true; // multicast
   if (normalized.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
+  if (normalized.startsWith('2001:db8:')) return true; // IPv6 documentation range
   return false;
 }
 
