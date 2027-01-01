@@ -6,7 +6,7 @@ Downimg Suite Full combines the Downimg web crawler and the Windows desktop tool
 
 - **Web application**: React + Vite interface with an Express/Node backend.
 - **Crawler**: discovers image sources, metadata and downloadable media.
-- **Windows desktop tools**: Python desktop applications for website crawling and media harvesting.
+- **Unified Windows desktop app**: one Downimg Suite window with two tabs: DownimgNext and MediaHarvester.
 - **Archive workflow**: stores discovered media and metadata in organized archives.
 
 ## Requirements
@@ -41,7 +41,7 @@ python -m pytest -q tests
 build_windows.bat
 ```
 
-The Windows Actions workflow builds both desktop executables and the Inno Setup installer, then uploads them as a workflow artifact.
+The Windows Actions workflow builds one `DownimgSuite.exe` containing both tools and the Inno Setup installer, then uploads the installer and portable app folder as a workflow artifact.
 
 ## Security notes
 
