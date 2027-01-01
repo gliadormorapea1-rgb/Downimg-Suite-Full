@@ -36,12 +36,14 @@ def _srcset_candidates(srcset: Optional[str], base_url: str) -> List[Tuple[float
         score = 1.0
         if desc.endswith("w"):
             try:
-                score = float(desc[:-1])
+                # Width descriptors are absolute pixels; keep them ahead of
+                # density descriptors, whose rendered width is context-dependent.
+                score = 1_000_000_000.0 + float(desc[:-1])
             except ValueError:
                 pass
         elif desc.endswith("x"):
             try:
-                score = float(desc[:-1]) * 1000.0
+                score = float(desc[:-1])
             except ValueError:
                 pass
         candidates.append((score, url))
@@ -61,7 +63,7 @@ def _resolve_img_url(tag: Tag, page_url: str) -> Optional[str]:
     parent_link = tag.find_parent("a", href=True)
     if parent_link:
         href = str(parent_link.get("href", "")).strip()
-        if href and not href.startswith(("data:", "blob:")):
+        if href and not href.startswith(("data:", "blob:")) and IMAGE_EXT_RE.search(href):
             candidates.append((4, 0.0, urljoin(page_url, href)))
 
     # CMS-specific original/zoom fields are stronger evidence than srcset.
