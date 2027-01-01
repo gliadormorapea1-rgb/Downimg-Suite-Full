@@ -10,6 +10,14 @@ IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",
 VIDEO_EXTS = {".mp4",".webm",".mov",".m4v",".mkv",".avi",".mpeg",".mpg",".m3u8",".mpd"}
 VIDEO_HOSTS = ("youtube.com","youtu.be","vimeo.com","dailymotion.com","twitch.tv")
 
+DOWNLOAD_HINTS = ("download", "attachment", "export", "getfile", "get-file", "redirect", "file", "تحميل", "تنزيل")
+
+def is_download_candidate(url, label=""):
+    parsed = urlparse(url)
+    value = (parsed.path + "?" + parsed.query + " " + str(label)).lower()
+    return bool(classify_url(url)) or any(token in value for token in DOWNLOAD_HINTS)
+
+
 def is_video_page(url):
     host = (urlparse(url).hostname or "").lower()
     return any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS)
@@ -130,11 +138,18 @@ def _extract(html, base):
             if not value: continue
             target=urljoin(base,str(value).strip())
             if tag=="a" and attr=="href": links.append(target)
+            elif attr in ("action","formaction"): links.append(target)
             else: media.append(target)
         for attr in ("srcset","data-srcset","data-lazy-srcset","data-original-srcset"):
             media.extend(_srcset_urls(el.get(attr),base)[:1])
         style=el.get("style") or ""
         media.extend(urljoin(base,x.strip().strip(chr(34)+chr(39))) for x in re.findall(r"url\((.*?)\)",style,re.I))
+    for form in soup.find_all("form"):
+        action=form.get("action")
+        if action: links.append(urljoin(base, str(action).strip()))
+    for meta in soup.select('meta[http-equiv="refresh"]'):
+        match=re.search(r"url\\s*=\\s*['\\\"]?([^'\\\"]+)", str(meta.get("content","")), re.I)
+        if match: links.append(urljoin(base, match.group(1).strip()))
     for style in soup.find_all("style"):
         media.extend(urljoin(base,x.strip().strip(chr(34)+chr(39))) for x in re.findall(r"url\((.*?)\)",style.get_text(" "),re.I))
     for meta in soup.select('meta[property="og:image"],meta[name="twitter:image"],meta[property="twitter:image"]'):
@@ -224,7 +239,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     try:
         while queue and len(visited)<max_pages:
             url,depth=queue.popleft(); url=urldefrag(url)[0]
-            if url in visited or urlparse(url).netloc.lower()!=root.netloc.lower(): continue
+            if url in visited: continue
             visited.add(url)
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
@@ -235,6 +250,11 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     progress(len(visited), len(found), f"{url} — تعذر جلب الصفحة: {exc}")
                 continue
             direct=classify_url(response.url)
+            if not direct:
+                ctype=response.headers.get("Content-Type","").lower()
+                if "application/pdf" in ctype: direct="pdf"
+                elif ctype.startswith("image/"): direct="image"
+                elif ctype.startswith("video/"): direct="video"
             if direct:
                 if direct in selected: add_found(response.url,direct,url)
                 continue
@@ -257,7 +277,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     add_found(absolute,kind,url)
                 elif "video" in selected and is_video_page(absolute):
                     add_found(absolute,"video",url)
-                elif depth<max_depth and urlparse(absolute).netloc.lower()==root.netloc.lower() and absolute not in visited:
+                elif depth<max_depth and absolute not in visited and (urlparse(absolute).netloc.lower()==root.netloc.lower() or is_download_candidate(absolute)):
                     queue.append((absolute,depth+1))
             if progress: progress(len(visited),len(found),url)
     finally:
