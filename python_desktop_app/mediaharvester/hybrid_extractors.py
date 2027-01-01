@@ -181,17 +181,36 @@ def _gallery_dl_supports_url(url: str) -> bool:
         return False
 
 
-def _run_gallery_dl_url_job(url: str, timeout: int) -> str:
-    """Run gallery-dl's URL-only job through its Python API."""
-    from gallery_dl import config, job
+def _run_gallery_dl_url_job(url: str, timeout: int, validate_public_url) -> str:
+    """Run gallery-dl's URL-only job while validating every requests redirect."""
+    from gallery_dl import config, extractor, job
 
     output = io.StringIO()
     with _GALLERY_DL_LOCK:
         config.load()
         config.set(("extractor",), "timeout", max(5, int(timeout)))
         config.set(("extractor",), "retries", 1)
-        with redirect_stdout(output):
-            job.UrlJob(url).run()
+        config.set(("extractor",), "parent-session", True)
+        site_extractor = extractor.find(url)
+        if site_extractor is None:
+            return ""
+        session = requests.Session()
+        original_send = session.send
+
+        def guarded_send(request, **kwargs):
+            if not validate_public_url(request.url):
+                raise requests.RequestException("gallery-dl request blocked by public-URL policy")
+            return original_send(request, **kwargs)
+
+        # requests calls Session.send again for each redirect, so every hop is
+        # checked, not just the initial gallery URL.
+        session.send = guarded_send
+        site_extractor.session = session
+        try:
+            with redirect_stdout(output):
+                job.UrlJob(site_extractor).run()
+        finally:
+            session.close()
     return output.getvalue()
 
 
@@ -203,7 +222,7 @@ def extract_gallery_dl_urls(url: str, selected, classify_url, validate_public_ur
     try:
         # UrlJob is gallery-dl's own --get-urls job: it enumerates URLs only
         # and never writes media files. The Python API also works in PyInstaller.
-        extracted_output = _run_gallery_dl_url_job(url, timeout)
+        extracted_output = _run_gallery_dl_url_job(url, timeout, validate_public_url)
     except Exception:
         return []
 
