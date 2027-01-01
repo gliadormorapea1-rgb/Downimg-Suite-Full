@@ -55,3 +55,18 @@ def test_mediaharvester_disables_image_quality_filters_when_all_limits_are_zero(
     image_path = tmp_path / "tiny.png"
     Image.new("RGB", (8, 8), "white").save(image_path, format="PNG")
     _check_image_quality(image_path, min_width=0, min_height=0, min_file_size_bytes=0)
+
+
+def test_mediaharvester_prefers_largest_picture_source():
+    from mediaharvester.scanner import _extract
+
+    html = """
+    <html><body>
+      <picture>
+        <source srcset="/images/small.webp 640w, /images/original.webp 2400w">
+        <img src="/thumb.jpg" srcset="/thumb-320.jpg 320w" alt="Photo">
+      </picture>
+    </body></html>
+    """
+    media, _links = _extract(html, "https://example.org/gallery")
+    assert "https://example.org/images/original.webp" in media
