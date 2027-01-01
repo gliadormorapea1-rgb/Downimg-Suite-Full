@@ -8,13 +8,17 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
-import sys
+import io
+from contextlib import redirect_stdout
+from threading import Lock
 from html import unescape
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import requests
+
+
+_GALLERY_DL_LOCK = Lock()
 
 
 DEFAULT_RULES = {
@@ -177,26 +181,34 @@ def _gallery_dl_supports_url(url: str) -> bool:
         return False
 
 
+def _run_gallery_dl_url_job(url: str, timeout: int) -> str:
+    """Run gallery-dl's URL-only job through its Python API."""
+    from gallery_dl import config, job
+
+    output = io.StringIO()
+    with _GALLERY_DL_LOCK:
+        config.load()
+        config.set(("extractor",), "timeout", max(5, int(timeout)))
+        config.set(("extractor",), "retries", 1)
+        with redirect_stdout(output):
+            job.UrlJob(url).run()
+    return output.getvalue()
+
+
 def extract_gallery_dl_urls(url: str, selected, classify_url, validate_public_url,
                             timeout: int = 45, max_results: int = 5000):
     """Use gallery-dl's site-specific extractors without delegating file downloads."""
     if classify_url(url) or not _gallery_dl_supports_url(url):
         return []
-    command = [sys.executable, "-m", "gallery_dl", "--get-urls", "--no-colors", url]
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
-        completed = subprocess.run(
-            command, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=timeout, check=False,
-            creationflags=creationflags,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    if completed.returncode != 0:
+        # UrlJob is gallery-dl's own --get-urls job: it enumerates URLs only
+        # and never writes media files. The Python API also works in PyInstaller.
+        extracted_output = _run_gallery_dl_url_job(url, timeout)
+    except Exception:
         return []
 
     results, seen = [], set()
-    for line in completed.stdout.splitlines():
+    for line in extracted_output.splitlines():
         candidate = line.strip()
         parsed = urlparse(candidate)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
