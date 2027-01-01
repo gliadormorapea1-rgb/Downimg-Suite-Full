@@ -155,8 +155,9 @@ def download_video_page(url, root: Path, progress=None):
         # Merging changes the extension, so locate the completed output by ID.
         video_id = str(info.get("id", ""))
         matches = sorted(
-            (p for p in folder.glob(f"*[{video_id}]*")
-             if p.is_file() and not p.name.endswith((".part", ".ytdl"))),
+            (p for p in folder.iterdir()
+             if p.is_file() and f"[{video_id}]" in p.name
+             and not p.name.endswith((".part", ".ytdl"))),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         ) if video_id else []
