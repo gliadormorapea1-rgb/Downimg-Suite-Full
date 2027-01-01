@@ -137,6 +137,11 @@ class WebsiteCrawler:
                 return resp.status, content_type, body.decode(charset, errors="replace"), current_url
         raise ValueError("Too many HTTP redirects.")
 
+    def _robots_allows(self, url: str) -> bool:
+        if not self.config.respect_robots or not self._robots_loaded:
+            return True
+        return self._rp.can_fetch("*", url)
+
     async def _load_robots_async(self, session: aiohttp.ClientSession, root: str) -> None:
         parsed = urlparse(root)
         robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
@@ -236,11 +241,7 @@ class WebsiteCrawler:
                         continue
                     self.visited.add(url)
 
-                    if (
-                        self.config.respect_robots
-                        and self._robots_loaded
-                        and not self._rp.can_fetch("*", url)
-                    ):
+                    if not self._robots_allows(url):
                         self._emit_log("warning", f"Skipped by robots.txt: {url}")
                         continue
 
