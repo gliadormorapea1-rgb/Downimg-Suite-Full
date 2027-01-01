@@ -14,7 +14,8 @@ DOWNLOAD_HINTS = ("download", "attachment", "export", "getfile", "get-file", "re
 
 def is_download_candidate(url, label=""):
     parsed = urlparse(url)
-    value = (parsed.path + "?" + parsed.query + " " + str(label)).lower()
+    host = (parsed.hostname or "").lower()
+    value = (host + " " + parsed.path + "?" + parsed.query + " " + str(label)).lower()
     return bool(classify_url(url)) or any(token in value for token in DOWNLOAD_HINTS)
 
 
