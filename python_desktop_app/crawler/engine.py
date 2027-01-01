@@ -264,12 +264,26 @@ class WebsiteCrawler:
                     if depth < self.config.max_depth:
                         for link in links:
                             norm = normalize_url(link)
+                            if not norm or norm in self.queued:
+                                continue
+                            parsed = urlparse(norm)
+                            path_query = (parsed.path + "?" + parsed.query).lower()
+                            download_hint = any(token in path_query for token in (
+                                "download", "attachment", "export", "getfile", "get-file",
+                                "redirect", "file=", "media", "document", "تحميل", "تنزيل"
+                            ))
+                            direct_file = parsed.path.lower().endswith((
+                                ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif",
+                                ".pdf", ".mp4", ".webm", ".mov", ".mkv", ".m3u8", ".mpd"
+                            ))
                             if (
-                                norm
-                                and is_same_site(norm, root)
-                                and is_crawlable_html_url(norm)
-                                and norm not in self.queued
+                                (is_same_site(norm, root) and is_crawlable_html_url(norm))
+                                or (download_hint and is_crawlable_html_url(norm))
+                                or direct_file
                             ):
+                                safe, _reason = validate_public_url(norm)
+                                if not safe:
+                                    continue
                                 self.queued.add(norm)
                                 self.queue.append((norm, depth + 1))
                                 self.stats["discovered"] += 1
