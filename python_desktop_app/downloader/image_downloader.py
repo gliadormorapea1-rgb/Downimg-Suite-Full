@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urljoin
 from typing import Dict, Optional, Tuple
 import aiohttp
 from PIL import ExifTags, Image
@@ -194,23 +195,39 @@ class ImageDownloader:
 
     async def _fetch_bytes(self, session: aiohttp.ClientSession, url: str) -> Optional[bytes]:
         timeout = aiohttp.ClientTimeout(total=self.config.request_timeout_seconds)
+        max_bytes = max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024)))
         for attempt in range(3):
+            current_url = url
             try:
-                async with session.get(url, timeout=timeout, allow_redirects=True) as resp:
-                    if resp.status != 200:
-                        await asyncio.sleep(0.4 * (2 ** attempt))
-                        continue
-                    ok, _ = validate_public_url(str(resp.url))
+                for _hop in range(6):
+                    ok, _reason = validate_public_url(current_url)
                     if not ok:
                         return None
-                    chunks = []
-                    total = 0
-                    async for chunk in resp.content.iter_chunked(65536):
-                        total += len(chunk)
-                        if total > max(1, int(getattr(self.config, "max_image_bytes", 100 * 1024 * 1024))):
+                    async with session.get(
+                        current_url, timeout=timeout, allow_redirects=False
+                    ) as resp:
+                        if resp.status in (301, 302, 303, 307, 308):
+                            location = resp.headers.get("Location")
+                            if not location:
+                                return None
+                            current_url = urljoin(current_url, location)
+                            continue
+                        if resp.status != 200:
+                            break
+                        if resp.content_length is not None and resp.content_length > max_bytes:
                             return None
-                        chunks.append(chunk)
-                    return b"".join(chunks)
+                        chunks = []
+                        total = 0
+                        async for chunk in resp.content.iter_chunked(65536):
+                            total += len(chunk)
+                            if total > max_bytes:
+                                return None
+                            chunks.append(chunk)
+                        return b"".join(chunks)
+                else:
+                    return None
             except Exception:
+                pass
+            if attempt < 2:
                 await asyncio.sleep(0.4 * (2 ** attempt))
         return None
