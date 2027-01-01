@@ -23,7 +23,7 @@ from downloader.image_downloader import ImageDownloader
 from exporters.excel_exporter import export_csv, export_excel, export_json
 from extractors.image_extractor import extract_images_and_links, IMAGE_EXT_RE
 from mediaharvester.hybrid_extractors import (
-    ensure_rules_file, extract_gallery_dl_urls, extract_rule_urls, take_rule_kind,
+    ensure_rules_file, extract_gallery_dl_urls, extract_rule_urls,
 )
 from utils.config import CrawlConfig
 from utils.logging_setup import setup_logger
@@ -300,9 +300,8 @@ class WebsiteCrawler:
                     rule_media, rule_links = extract_rule_urls(html, url, _classify_gallery_image)
                     links.extend(rule_links)
                     existing_image_urls = {item.get("image_url") for item in candidates}
-                    for image_url in rule_media:
-                        rule_kind = take_rule_kind(image_url)
-                        if rule_kind in (None, "image") and image_url not in existing_image_urls:
+                    for image_url, rule_kind in rule_media:
+                        if rule_kind == "image" and image_url not in existing_image_urls:
                             candidates.append(_gallery_dl_candidate(image_url, url, title))
                             existing_image_urls.add(image_url)
                     if url == root:
