@@ -53,8 +53,9 @@ export function isPrivateIpv6(ip: string): boolean {
     return isPrivateIpv4(ipv4);
   }
 
-  if (normalized.startsWith('fe80:') || normalized.startsWith('feb')) return true; // link-local fe80::/10
-  if (normalized.startsWith('fea') || normalized.startsWith('fe9')) return true; // link-local fe80::/10
+  // Link-local is the full fe80::/10 range (fe80 through febf), not only fe80::.
+  const firstGroup = Number.parseInt(normalized.split(':', 1)[0] || '0', 16);
+  if (firstGroup >= 0xfe80 && firstGroup <= 0xfebf) return true;
   if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true; // ULA fc00::/7
   if (normalized.startsWith('ff')) return true; // multicast
   if (normalized.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
