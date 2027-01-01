@@ -70,3 +70,60 @@ def test_mediaharvester_prefers_largest_picture_source():
     """
     media, _links = _extract(html, "https://example.org/gallery")
     assert "https://example.org/images/original.webp" in media
+
+
+def test_scanner_extracts_external_download_links_forms_and_meta_refresh():
+    from mediaharvester.scanner import _extract, is_download_candidate
+
+    html = '''
+    <html><head>
+      <meta http-equiv="refresh" content="0; url=https://cdn.example.net/files/report.pdf">
+    </head><body>
+      <a href="https://downloads.example.net/get?id=42">Download file</a>
+      <a href="https://other.example.net/about">Ordinary page</a>
+      <form action="https://files.example.org/download"><button>Save</button></form>
+    </body></html>
+    '''
+    _media, links = _extract(html, "https://example.org/start")
+    assert "https://cdn.example.net/files/report.pdf" in links
+    assert "https://downloads.example.net/get?id=42" in links
+    assert "https://files.example.org/download" in links
+    assert is_download_candidate("https://other.example.net/about") is False
+    assert is_download_candidate("https://downloads.example.net/get?id=42") is True
+
+
+def test_scanner_follows_external_download_link_and_detects_pdf_by_content_type(monkeypatch):
+    from mediaharvester import scanner
+
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, url, headers, body):
+            self.url = url
+            self.headers = headers
+            self.text = body
+
+    def fake_get(_session, url, **_kwargs):
+        calls.append(url)
+        if url == "https://example.org/start":
+            return FakeResponse(
+                url, {"Content-Type": "text/html"},
+                '<a href="https://downloads.example.net/get?id=42">Download</a>'
+            )
+        return FakeResponse(
+            "https://cdn.example.net/resource?id=42",
+            {"Content-Type": "application/pdf"}, ""
+        )
+
+    monkeypatch.setattr(scanner, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(scanner, "_safe_get", fake_get)
+    found = scanner.scan_site(
+        "https://example.org/start", {"pdf"}, max_pages=3, max_depth=2,
+        include_sitemap=False, render_js=False,
+    )
+    assert len(calls) == 2
+    assert found == [{
+        "url": "https://cdn.example.net/resource?id=42",
+        "kind": "pdf",
+        "page": "https://downloads.example.net/get?id=42",
+    }]
