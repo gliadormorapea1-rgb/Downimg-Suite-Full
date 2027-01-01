@@ -49,3 +49,9 @@ def test_mediaharvester_does_not_fetch_or_apply_robots_txt(monkeypatch):
     )
 
     assert calls == ["https://example.org/", "https://example.org/private/page"]
+
+
+def test_mediaharvester_disables_image_quality_filters_when_all_limits_are_zero(tmp_path: Path):
+    image_path = tmp_path / "tiny.png"
+    Image.new("RGB", (8, 8), "white").save(image_path, format="PNG")
+    _check_image_quality(image_path, min_width=0, min_height=0, min_file_size_bytes=0)
