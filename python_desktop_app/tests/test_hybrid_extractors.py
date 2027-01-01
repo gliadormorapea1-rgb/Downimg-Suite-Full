@@ -2,7 +2,6 @@ from pathlib import Path
 import json
 
 from mediaharvester.hybrid_extractors import (
-    DEFAULT_RULES,
     extract_gallery_dl_urls,
     extract_rule_urls,
 )
@@ -50,6 +49,7 @@ def test_gallery_dl_uses_url_extraction_mode_and_never_download_mode(monkeypatch
         return subprocess.CompletedProcess(command, 0, "https://cdn.example.test/photo.jpg\n", "")
 
     monkeypatch.setattr(hybrid_extractors.subprocess, "run", fake_run)
+    monkeypatch.setattr(hybrid_extractors, "_gallery_dl_supports_url", lambda _url: True)
     monkeypatch.setattr(hybrid_extractors, "_probe_media_kind", lambda *_args: None)
     found = extract_gallery_dl_urls(
         "https://example.test/gallery",
