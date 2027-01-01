@@ -141,7 +141,8 @@ def download_video_page(url, root: Path, progress=None):
         # Prefer the best separate video and audio streams, then merge them.
         # The previous yt-dlp defaults could silently fall back to a low-quality
         # single-file rendition when FFmpeg was missing.
-        "format": "bestvideo*+bestaudio/best",
+        "format": "bestvideo+bestaudio/best",
+        "prefer_ffmpeg": True,
         "merge_output_format": "mkv",
         "ffmpeg_location": ffmpeg_exe,
         "noplaylist": True, "continuedl": True, "retries": 5,
