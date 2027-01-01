@@ -1,0 +1,201 @@
+"""Optional site-aware extraction and configurable LinkCrawler-style rules.
+
+gallery-dl is invoked only in URL-list mode; this module never asks it to download
+files. All returned URLs are revalidated by the caller's public-URL policy.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from html import unescape
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+import requests
+
+
+DEFAULT_RULES = {
+    "version": 1,
+    "description": "User-editable extraction rules. Patterns are Python regular expressions.",
+    "rules": [
+        {
+            "name": "Common JavaScript media URL properties",
+            "url_pattern": ".*",
+            "extract": [
+                {
+                    "target": "media",
+                    "kind": "auto",
+                    "regex": r"""(?:original|full|download|image|media|file)(?:Url|URL|_url|_src)\s*[:=]\s*['"]([^'"]+)['"]"""
+                },
+                {
+                    "target": "link",
+                    "kind": "auto",
+                    "regex": r"""(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]"""
+                },
+                {
+                    "target": "media",
+                    "kind": "auto",
+                    "regex": r"""['"](?:image|original|download|file)_url['"]\s*:\s*['"]([^'"]+)['"]"""
+                }
+            ]
+        }
+    ]
+}
+
+
+def default_rules_path() -> Path:
+    """Return a stable per-user rules location, independent of the install folder."""
+    if os.name == "nt":
+        root = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    else:
+        root = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return root / "DownimgSuite" / "MediaHarvester" / "linkcrawler_rules.json"
+
+
+def ensure_rules_file(path: str | Path | None = None) -> Path:
+    target = Path(path) if path else default_rules_path()
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(DEFAULT_RULES, ensure_ascii=False, indent=2), encoding="utf-8")
+    return target
+
+
+def _normalise_url(value: str, base_url: str) -> str:
+    value = unescape(str(value or "").strip()).replace(r"\/", "/")
+    value = value.replace(r"\u0026", "&").replace(r"\u003d", "=")
+    return urljoin(base_url, value)
+
+
+def extract_rule_urls(html: str, base_url: str, classify_url, rules_path=None):
+    """Apply bounded user-defined extraction rules to HTML/embedded JSON/JS."""
+    media, links = [], []
+    try:
+        path = ensure_rules_file(rules_path)
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return media, links
+
+    rules = config.get("rules", []) if isinstance(config, dict) else []
+    for rule in rules[:40]:
+        if not isinstance(rule, dict):
+            continue
+        try:
+            if not re.search(str(rule.get("url_pattern", ".*"))[:512], base_url, re.I):
+                continue
+        except re.error:
+            continue
+        for spec in rule.get("extract", [])[:24]:
+            if not isinstance(spec, dict):
+                continue
+            pattern = str(spec.get("regex", ""))
+            if not pattern or len(pattern) > 512:
+                continue
+            target = spec.get("target", "media")
+            kind_hint = spec.get("kind", "auto")
+            if target not in ("media", "link"):
+                continue
+            try:
+                matches = re.finditer(pattern, html[:4 * 1024 * 1024], re.I)
+                for match in list(matches)[:500]:
+                    group = int(spec.get("group", 1))
+                    try:
+                        raw = match.group(group)
+                    except (IndexError, ValueError):
+                        continue
+                    candidate = _normalise_url(raw, base_url)
+                    parsed = urlparse(candidate)
+                    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                        continue
+                    if target == "link":
+                        links.append(candidate)
+                    else:
+                        kind = classify_url(candidate)
+                        if kind is None and kind_hint in ("image", "video", "pdf"):
+                            kind = kind_hint
+                        if kind:
+                            media.append((candidate, kind))
+            except (re.error, ValueError, TypeError):
+                continue
+
+    # Preserve kind hints without changing the scanner's established return shape.
+    media_result = []
+    for url, kind in media:
+        media_result.append(url)
+        _RULE_KIND_CACHE[url] = kind
+    return list(dict.fromkeys(media_result)), list(dict.fromkeys(links))
+
+
+_RULE_KIND_CACHE: dict[str, str] = {}
+
+
+def take_rule_kind(url: str):
+    """Consume a media kind supplied by a custom rule, if one was specified."""
+    return _RULE_KIND_CACHE.pop(url, None)
+
+
+def _probe_media_kind(url: str, validate_public_url):
+    current = url
+    for _ in range(5):
+        if not validate_public_url(current):
+            return None
+        try:
+            response = requests.head(current, allow_redirects=False, timeout=8, headers={"User-Agent": "DownimgSuite/1.0"})
+            if response.status_code in (301, 302, 303, 307, 308):
+                location = response.headers.get("Location")
+                response.close()
+                if not location:
+                    return None
+                current = urljoin(current, location)
+                continue
+            content_type = response.headers.get("Content-Type", "").lower()
+            response.close()
+            if content_type.startswith("image/"):
+                return "image"
+            if content_type.startswith("video/"):
+                return "video"
+            if "application/pdf" in content_type:
+                return "pdf"
+            return None
+        except requests.RequestException:
+            return None
+    return None
+
+
+def extract_gallery_dl_urls(url: str, selected, classify_url, validate_public_url,
+                            timeout: int = 45, max_results: int = 5000):
+    """Use gallery-dl's site-specific extractors without delegating file downloads."""
+    if classify_url(url):
+        return []
+    command = [sys.executable, "-m", "gallery_dl", "--get-urls", "--no-colors", url]
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=timeout, check=False,
+            creationflags=creationflags,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if completed.returncode != 0:
+        return []
+
+    results, seen = [], set()
+    for line in completed.stdout.splitlines():
+        candidate = line.strip()
+        parsed = urlparse(candidate)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            continue
+        if candidate in seen or not validate_public_url(candidate):
+            continue
+        seen.add(candidate)
+        kind = classify_url(candidate) or _probe_media_kind(candidate, validate_public_url)
+        # gallery-dl emits extracted file URLs; unknown extensions are still
+        # probed rather than being blindly labelled as images.
+        if kind in selected:
+            results.append({"url": candidate, "kind": kind, "page": url, "extractor": "gallery-dl"})
+        if len(results) >= max_results:
+            break
+    return results

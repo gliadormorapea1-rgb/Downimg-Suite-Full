@@ -4,6 +4,7 @@ from urllib.parse import urljoin, urlparse, urldefrag
 import ipaddress, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
+from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls
 
 UA = "MediaHarvester/1.1 (+respectful media collection)"
 IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",".tiff"}
@@ -162,7 +163,7 @@ def _browser_extract(page,url,scroll_steps):
     page.goto(url,wait_until="domcontentloaded",timeout=30000)
     try: page.wait_for_load_state("networkidle",timeout=5000)
     except Exception: pass
-    media=[]; links=[]
+    media=[]; links=[]; load_more_clicks=0
     for _ in range(max(1,min(scroll_steps,30))):
         data=page.evaluate("""() => {
           const m=new Set(),l=new Set();
@@ -201,7 +202,13 @@ def _browser_extract(page,url,scroll_steps):
         old=page.evaluate("document.documentElement.scrollHeight")
         page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
         page.wait_for_timeout(700)
-        if page.evaluate("document.documentElement.scrollHeight")==old: break
+        clicked=0
+        if load_more_clicks < 5:
+            clicked=page.evaluate(\"\"\"() => {\n              const rx=/(load more|show more|more results|عرض المزيد|تحميل المزيد|المزيد)/i;\n              const items=[...document.querySelectorAll('button,[role=button]')].filter(e=>{\n                const r=e.getBoundingClientRect(),s=getComputedStyle(e);\n                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test([e.innerText,e.getAttribute('aria-label'),e.title].join(' '));\n              }).slice(0,1);\n              for(const e of items)e.click();\n              return items.length;\n            }\"\"\")
+            if clicked:
+                load_more_clicks += clicked
+                page.wait_for_timeout(500)
+        if page.evaluate("document.documentElement.scrollHeight")==old and not clicked: break
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
 def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None):
@@ -224,6 +231,16 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         if media_url not in found:
             found[media_url]=item
             if on_discovered: on_discovered(item)
+    if selected:
+        try:
+            specialized = extract_gallery_dl_urls(start_url, selected, classify_url, validate_public_url)
+            for item in specialized:
+                add_found(item["url"], item["kind"], start_url)
+            if progress and specialized:
+                progress(0, len(found), f"gallery-dl: استخراج متخصص اكتشف {len(specialized)} ملفًا")
+        except Exception as exc:
+            if progress:
+                progress(0, len(found), f"gallery-dl غير متاح لهذا الرابط؛ سيستمر الزاحف العام: {exc}")
     if render_js:
         try:
             from playwright.sync_api import sync_playwright
@@ -264,6 +281,8 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             ctype=response.headers.get("Content-Type","").lower()
             if "html" not in ctype and not response.text.lstrip().startswith("<"): continue
             media,links=_extract(response.text,response.url)
+            rule_media,rule_links=extract_rule_urls(response.text,response.url,classify_url)
+            media.extend(rule_media); links.extend(rule_links)
             if page:
                 try:
                     dynamic_media,dynamic_links=_browser_extract(page,url,scroll_steps)
