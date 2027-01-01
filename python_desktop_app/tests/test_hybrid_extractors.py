@@ -14,7 +14,7 @@ def test_linkcrawler_rules_extract_media_and_follow_links(tmp_path: Path):
         "version": 1,
         "rules": [{
             "name": "test",
-            "url_pattern": r"example\\.test",
+            "url_pattern": r"example\.test",
             "extract": [
                 {"target": "media", "kind": "image", "regex": r"""data-original=['"]([^'"]+)['"]"""},
                 {"target": "link", "regex": r"""data-next=['"]([^'"]+)['"]"""}
