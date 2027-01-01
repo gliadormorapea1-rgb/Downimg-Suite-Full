@@ -4,7 +4,6 @@ import json
 from mediaharvester.hybrid_extractors import (
     extract_gallery_dl_urls,
     extract_rule_urls,
-    take_rule_kind,
 )
 
 
@@ -27,8 +26,7 @@ def test_linkcrawler_rules_extract_media_and_follow_links(tmp_path: Path):
         html, "https://example.test/gallery",
         lambda _url: None, rules_path=rules_path,
     )
-    assert media == ["https://example.test/assets/full"]
-    assert take_rule_kind(media[0]) == "image"
+    assert media == [("https://example.test/assets/full", "image")]
     assert links == ["https://example.test/page/2"]
 
 
