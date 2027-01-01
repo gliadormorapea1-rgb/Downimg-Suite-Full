@@ -33,6 +33,11 @@ DEFAULT_RULES = {
                 {
                     "target": "link",
                     "kind": "auto",
+                    "regex": r"""(?:href|data-href|data-url|data-download-url)\s*=\s*['"]([^'"]+)['"]"""
+                },
+                {
+                    "target": "link",
+                    "kind": "auto",
                     "regex": r"""(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]"""
                 },
                 {
