@@ -1,5 +1,63 @@
 # Downimg Suite Full
 
-A unified workspace for the Downimg web application and Windows desktop tools.
+Downimg Suite Full combines the Downimg web crawler and the Windows desktop tools (Downimg Next and MediaHarvester) in one repository.
 
-The initial source baseline is being imported from the existing `downimg-next` repository. Development changes will be made here while the original repository remains untouched.
+## Components
+
+- **Web application**: React + Vite interface with an Express/Node backend.
+- **Crawler**: discovers image sources, metadata and downloadable media.
+- **Windows desktop tools**: Python desktop applications for website crawling and media harvesting.
+- **Archive workflow**: stores discovered media and metadata in organized archives.
+
+## Requirements
+
+- Node.js 22 or newer
+- Python 3.11 (Windows desktop tools)
+- Windows 10/11 for desktop packaging
+
+## Web development
+
+```bash
+npm install
+npm run dev
+```
+
+Validation and production build:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+npm start
+```
+
+## Windows desktop
+
+Open PowerShell or Command Prompt in `python_desktop_app`:
+
+```bat
+python -m pip install -r requirements.txt
+python -m pytest -q tests
+build_windows.bat
+```
+
+The Windows Actions workflow builds both desktop executables and the Inno Setup installer, then uploads them as a workflow artifact.
+
+## Security notes
+
+- Only HTTP and HTTPS URLs are accepted by the web crawler.
+- Local, private, link-local, loopback, multicast, metadata and documentation IP ranges are rejected.
+- Redirects are handled manually and each redirect target is validated before the next request.
+- Embedded URL credentials are rejected.
+- Archive path components and download filenames are sanitized.
+
+Crawler access controls do not bypass authentication, paywalls, robots policies, or site terms. Only download media that you have permission to access and retain.
+
+## Continuous integration
+
+- **Web quality checks** runs TypeScript checks, Node tests and the production build.
+- **Build Windows EXE** runs the Python test suite and packages the Windows applications and installer.
+
+## Configuration
+
+Copy `.env.example` to `.env` and set only the integrations you intend to use. Never commit API keys, cookies, credentials, or private datasets.
