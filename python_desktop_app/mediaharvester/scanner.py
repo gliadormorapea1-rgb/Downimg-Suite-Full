@@ -4,7 +4,7 @@ from urllib.parse import urljoin, urlparse, urldefrag
 import ipaddress, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
-from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls, take_rule_kind
+from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls
 
 UA = "MediaHarvester/1.1 (+respectful media collection)"
 IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",".tiff"}
@@ -292,15 +292,18 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             if "html" not in ctype and not response.text.lstrip().startswith("<"): continue
             media,links=_extract(response.text,response.url)
             rule_media,rule_links=extract_rule_urls(response.text,response.url,classify_url)
-            media.extend(rule_media); links.extend(rule_links)
+            links.extend(rule_links)
             if page:
                 try:
                     dynamic_media,dynamic_links=_browser_extract(page,url,scroll_steps)
                     media.extend(dynamic_media); links.extend(dynamic_links)
                 except Exception: pass
             for raw in media:
-                absolute=urljoin(response.url,raw); rule_kind=take_rule_kind(absolute); kind=classify_url(absolute) or rule_kind
+                absolute=urljoin(response.url,raw); kind=classify_url(absolute)
                 if "video" in selected and is_video_page(absolute): kind="video"
+                if kind in selected: add_found(absolute,kind,url)
+            for raw, rule_kind in rule_media:
+                absolute=urljoin(response.url,raw); kind=classify_url(absolute) or rule_kind
                 if kind in selected: add_found(absolute,kind,url)
             for raw in links:
                 absolute=urldefrag(urljoin(response.url,raw))[0]
