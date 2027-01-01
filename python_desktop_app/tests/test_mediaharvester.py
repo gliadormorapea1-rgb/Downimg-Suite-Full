@@ -151,3 +151,33 @@ def test_mediaharvester_blocks_private_redirect_before_following(monkeypatch, tm
         )
 
     assert calls == ["https://example.org/file.pdf"]
+
+
+def test_mediaharvester_scanner_blocks_private_redirects(monkeypatch):
+    from mediaharvester import scanner as scanner_module
+
+    calls = []
+
+    class FakeResponse:
+        status_code = 302
+        headers = {"Location": "http://127.0.0.1:8000/internal"}
+
+        def close(self):
+            pass
+
+    class FakeSession:
+        def get(self, url, **_kwargs):
+            calls.append(url)
+            return FakeResponse()
+
+    def fake_validate(url):
+        return "127.0.0.1" not in url
+
+    monkeypatch.setattr(scanner_module, "validate_public_url", fake_validate)
+
+    with pytest.raises(ValueError, match="عنوان غير عام"):
+        scanner_module._safe_get(
+            FakeSession(), "https://example.org/page", timeout=2
+        )
+
+    assert calls == ["https://example.org/page"]
