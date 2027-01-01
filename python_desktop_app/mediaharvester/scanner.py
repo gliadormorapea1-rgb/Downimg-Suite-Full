@@ -109,7 +109,15 @@ def _extract(html, base):
         for rank,attr in enumerate(image_attrs):
             value=el.get(attr)
             if value: candidates.append(((1000-rank) if attr in image_attrs[:5] else (300-rank),urljoin(base,str(value).strip())))
-        for attr in ("data-original-srcset","data-lazy-srcset","data-srcset","srcset"):
+        # A <picture> source can carry a larger asset than the nested <img>.
+        picture=el.find_parent("picture")
+        if picture:
+            for source in picture.find_all("source"):
+                for attr in ("data-original-srcset","data-srcset","srcset"):
+                    values=_srcset_urls(source.get(attr),base)
+                    for index,value in enumerate(values):
+                        candidates.append((600-index,value))
+        for attr in ("data-original-srcset","data-full-srcset","data-lazy-srcset","data-srcset","srcset"):
             values=_srcset_urls(el.get(attr),base)
             for index,value in enumerate(values):
                 candidates.append((500-index,value))
@@ -153,7 +161,7 @@ def _browser_extract(page,url,scroll_steps):
           };
           for(const e of document.querySelectorAll('img')) {
             let chosen=null;
-            for(const a of ['data-full','data-original','data-zoom-image','data-hi-res-src','data-large-file','data-original-srcset','data-lazy-srcset','data-srcset','srcset','data-src','data-lazy-src']) {
+            for(const a of ['data-full','data-original','data-zoom-image','data-hi-res-src','data-large-file','data-original-srcset','data-full-srcset','data-lazy-srcset','data-srcset','srcset','data-src','data-lazy-src']) {
               const v=e.getAttribute(a);
               if(!v)continue;
               chosen=a.toLowerCase().includes('srcset')?bestSrcset(v):v;
@@ -164,7 +172,7 @@ def _browser_extract(page,url,scroll_steps):
           for(const e of document.querySelectorAll('source,video,a,iframe,embed,object,input')) {
             const d=e.tagName==='A'?l:m;
             for(const a of ['src','href','poster','data-src','data-original','data-lazy-src','data-url','data-file','data'])add(e.getAttribute(a),d);
-            for(const a of ['srcset','data-srcset','data-lazy-srcset'])add(bestSrcset(e.getAttribute(a)),m);
+            for(const a of ['srcset','data-srcset','data-lazy-srcset','data-original-srcset','data-full-srcset'])add(bestSrcset(e.getAttribute(a)),m);
           }
           for(const e of document.querySelectorAll('[style*="url("],style')){const s=e.getAttribute('style')||e.textContent||'';for(const x of s.matchAll(/url\\([\\s\\\\\"']*([^\\s\\\\\"')]+)[\\s\\\\\"']*\\)/gi))add(x[1],m);}
           for(const e of performance.getEntriesByType('resource'))add(e.name,m);
