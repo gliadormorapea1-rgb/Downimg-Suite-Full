@@ -21,10 +21,39 @@ from crawler.url_utils import is_crawlable_html_url, is_same_site, normalize_url
 from database.db import ImageDatabase
 from downloader.image_downloader import ImageDownloader
 from exporters.excel_exporter import export_csv, export_excel, export_json
-from extractors.image_extractor import extract_images_and_links
+from extractors.image_extractor import extract_images_and_links, IMAGE_EXT_RE
+from mediaharvester.hybrid_extractors import (
+    ensure_rules_file, extract_gallery_dl_urls, extract_rule_urls, take_rule_kind,
+)
 from utils.config import CrawlConfig
 from utils.logging_setup import setup_logger
 from utils.security import validate_public_url
+
+def _classify_gallery_image(url: str):
+    return "image" if IMAGE_EXT_RE.search(url or "") else None
+
+
+def _gallery_dl_candidate(image_url: str, page_url: str, page_title: str = "") -> Dict:
+    """Adapt a site-extractor URL to the existing caption/database schema."""
+    return {
+        "image_url": image_url,
+        "source_webpage_url": page_url,
+        "source_domain": urlparse(page_url).hostname or "",
+        "page_title": page_title or "",
+        "section_heading": "",
+        "caption": "",
+        "description": "",
+        "surrounding_text": "",
+        "alt_text": "",
+        "title_attr": "",
+        "extraction_method": "gallery_dl",
+        "confidence_level": "Medium",
+        "is_icon_or_logo": False,
+        "source_license": "",
+        "license_url": "",
+        "tags": [],
+    }
+
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -173,6 +202,18 @@ class WebsiteCrawler:
             return
 
         root = normalize_url(self.config.start_url)
+        rules_path = ensure_rules_file()
+        self._emit_log("info", f"Custom LinkCrawler rules file: {rules_path}")
+        gallery_items = []
+        try:
+            gallery_items = await asyncio.to_thread(
+                extract_gallery_dl_urls, root, {"image"}, _classify_gallery_image,
+                lambda candidate: validate_public_url(candidate)[0],
+            )
+            if gallery_items:
+                self._emit_log("info", f"gallery-dl found {len(gallery_items)} site-specific image URL(s).")
+        except Exception as exc:
+            self._emit_log("warning", f"gallery-dl unavailable for this site; using the general crawler: {exc}")
         if not (resume_saved and self._load_state_if_available()):
             self.queue.clear()
             self.visited.clear()
@@ -256,6 +297,20 @@ class WebsiteCrawler:
                         continue
 
                     title, candidates, links = extract_images_and_links(html, url)
+                    rule_media, rule_links = extract_rule_urls(html, url, _classify_gallery_image)
+                    links.extend(rule_links)
+                    existing_image_urls = {item.get("image_url") for item in candidates}
+                    for image_url in rule_media:
+                        rule_kind = take_rule_kind(image_url)
+                        if rule_kind in (None, "image") and image_url not in existing_image_urls:
+                            candidates.append(_gallery_dl_candidate(image_url, url, title))
+                            existing_image_urls.add(image_url)
+                    if url == root:
+                        for item in gallery_items:
+                            image_url = item["url"]
+                            if image_url not in existing_image_urls:
+                                candidates.append(_gallery_dl_candidate(image_url, root, title))
+                                existing_image_urls.add(image_url)
                     self._emit_log(
                         "info",
                         f"Parsed '{title or url}': {len(candidates)} image candidate(s), {len(links)} link(s)",
