@@ -29,6 +29,7 @@ test('blocks IPv6 local, multicast, mapped-private and documentation addresses',
     assert.equal(isPrivateIpAddress(ip), true, ip);
   }
   assert.equal(isPrivateIpAddress('2606:4700:4700::1111'), false);
+  assert.equal(isPrivateIpAddress('192.0.1.1'), false);
 });
 
 test('rejects non-web protocols, embedded credentials and local suffixes', () => {
