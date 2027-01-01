@@ -130,19 +130,40 @@ def download_video_page(url, root: Path, progress=None):
     try: import yt_dlp
     except ImportError as exc: raise RuntimeError("yt-dlp غير مثبت") from exc
     folder = Path(root) / "Videos"; folder.mkdir(parents=True, exist_ok=True)
+    try:
+        import imageio_ffmpeg
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as exc:
+        raise RuntimeError("مكوّن FFmpeg غير متاح؛ أعد تثبيت نسخة Downimg Suite الكاملة.") from exc
+
     options = {
         "outtmpl": str(folder / "%(title).180B [%(id)s].%(ext)s"),
-        "noplaylist": True, "continuedl": True, "retries": 3,
-        "fragment_retries": 3, "overwrites": False, "quiet": True,
-        "no_warnings": True,
+        # Prefer the best separate video and audio streams, then merge them.
+        # The previous yt-dlp defaults could silently fall back to a low-quality
+        # single-file rendition when FFmpeg was missing.
+        "format": "bestvideo*+bestaudio/best",
+        "merge_output_format": "mkv",
+        "ffmpeg_location": ffmpeg_exe,
+        "noplaylist": True, "continuedl": True, "retries": 5,
+        "fragment_retries": 10, "overwrites": False, "quiet": True,
+        "no_warnings": True, "keepvideo": False,
         "progress_hooks": [lambda data: progress(data) if progress else None],
     }
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)
-        path = Path(ydl.prepare_filename(info))
-        if not path.exists():
-            matches = list(folder.glob(f"*[{info.get('id','')}]*"))
-            path = matches[0] if matches else path
-        if not path.exists(): raise RuntimeError("yt-dlp لم ينتج ملفًا")
+        prepared = Path(ydl.prepare_filename(info))
+        # Merging changes the extension, so locate the completed output by ID.
+        video_id = str(info.get("id", ""))
+        matches = sorted(
+            (p for p in folder.glob(f"*[{video_id}]*")
+             if p.is_file() and not p.name.endswith((".part", ".ytdl"))),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        ) if video_id else []
+        path = next((p for p in matches if p.suffix.lower() in {".mkv", ".mp4", ".webm", ".mov"}), None)
+        if path is None and prepared.exists():
+            path = prepared
+        if path is None or not path.exists():
+            raise RuntimeError("yt-dlp لم ينتج ملف فيديو مكتملًا بعد دمج الصوت والصورة")
         digest, size = file_hash(path)
         return path, digest, size
