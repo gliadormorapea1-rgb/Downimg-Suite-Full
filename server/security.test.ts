@@ -22,7 +22,7 @@ test('blocks IPv4 special-purpose and documentation networks', () => {
 
 test('blocks IPv6 local, multicast, mapped-private and documentation addresses', () => {
   for (const ip of [
-    '::', '::1', 'fc00::1', 'fd12:3456::1', 'fe80::1',
+    '::', '::1', 'fc00::1', 'fd12:3456::1', 'fe80::1', 'fe81::1', 'fe8f::1', 'fea0::1', 'febf::1',
     'ff02::1', '::ffff:127.0.0.1', '::ffff:192.168.1.2',
     '2001:db8::1',
   ]) {
