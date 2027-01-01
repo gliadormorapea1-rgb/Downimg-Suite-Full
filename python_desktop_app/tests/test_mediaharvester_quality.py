@@ -44,8 +44,8 @@ def test_mediaharvester_does_not_fetch_or_apply_robots_txt(monkeypatch):
 
     monkeypatch.setattr(scanner, "_safe_get", fake_get)
     scanner.scan_site(
-        "https://example.org/", set(), max_pages=1, max_depth=1,
+        "https://example.org/", set(), max_pages=2, max_depth=1,
         include_sitemap=False, render_js=False,
     )
 
-    assert calls == ["https://example.org/"]
+    assert calls == ["https://example.org/", "https://example.org/private/page"]
