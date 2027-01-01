@@ -184,10 +184,12 @@ def _browser_extract(page,url,scroll_steps):
             }
             if(chosen)add(chosen,m); else if(e.currentSrc)add(e.currentSrc,m); else add(e.getAttribute('src'),m);
           }
-          for(const e of document.querySelectorAll('source,video,a,iframe,embed,object,input')) {
+          for(const e of document.querySelectorAll('source,video,a,iframe,embed,object,input,button,form')) {
             const d=e.tagName==='A'?l:m;
-            for(const a of ['src','href','poster','data-src','data-original','data-lazy-src','data-url','data-file','data'])add(e.getAttribute(a),d);
+            for(const a of ['src','href','poster','data-src','data-original','data-lazy-src','data-url','data-href','data-download-url','data-file','formaction','action','data'])add(e.getAttribute(a),d);
             for(const a of ['srcset','data-srcset','data-lazy-srcset','data-original-srcset','data-full-srcset'])add(bestSrcset(e.getAttribute(a)),m);
+            const onclick=e.getAttribute('onclick')||'';
+            for(const hit of onclick.matchAll(/https?:\\/\\/[^\\s'"`<>]+|['"]([^'"]+)['"]/g))add(hit[1]||hit[0],d);
           }
           for(const e of document.querySelectorAll('[style*="url("],style')){const s=e.getAttribute('style')||e.textContent||'';for(const x of s.matchAll(/url\\([\\s\\\\\"']*([^\\s\\\\\"')]+)[\\s\\\\\"']*\\)/gi))add(x[1],m);}
           for(const e of performance.getEntriesByType('resource'))add(e.name,m);
