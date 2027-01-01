@@ -48,7 +48,7 @@ class MainWindow(QMainWindow):
         v.addWidget(QLabel("أضف عدة مواقع — رابط واحد في كل سطر"))
         self.urls=QTextEdit(); self.urls.setPlaceholderText("https://example.com\nhttps://another-site.com"); self.urls.setMaximumHeight(110); v.addWidget(self.urls)
         group=QGroupBox("أنواع الملفات"); row=QHBoxLayout(group)
-        self.images=QCheckBox("Images"); self.pdfs=QCheckBox("PDFs"); self.videos=QCheckBox("Videos"); self.images.setChecked(False)
+        self.images=QCheckBox("Images"); self.pdfs=QCheckBox("PDFs"); self.videos=QCheckBox("Videos"); self.images.setChecked(True)
         for box in (self.images,self.pdfs,self.videos): row.addWidget(box)
         v.addWidget(group)
         opts=QHBoxLayout(); self.pages=QSpinBox(); self.pages.setRange(1,5000); self.pages.setValue(100)
