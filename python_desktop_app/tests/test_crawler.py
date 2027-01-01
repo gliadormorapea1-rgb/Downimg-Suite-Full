@@ -347,3 +347,41 @@ def test_robots_policy_is_ignored_when_disabled():
     crawler._rp = None
 
     assert crawler._robots_allows("https://example.org/private") is True
+
+
+@pytest.mark.asyncio
+async def test_image_downloader_blocks_private_redirect_targets(monkeypatch):
+    from types import SimpleNamespace
+    from downloader import image_downloader as downloader_module
+
+    calls = []
+
+    class FakeResponse:
+        status = 302
+        headers = {"Location": "http://169.254.169.254/latest/meta-data"}
+        content_length = None
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class FakeSession:
+        def get(self, url, **_kwargs):
+            calls.append(url)
+            return FakeResponse()
+
+    def fake_validate(url):
+        if "169.254.169.254" in url:
+            return False, "metadata endpoint blocked"
+        return True, ""
+
+    monkeypatch.setattr(downloader_module, "validate_public_url", fake_validate)
+    downloader = object.__new__(downloader_module.ImageDownloader)
+    downloader.config = SimpleNamespace(request_timeout_seconds=2, max_image_bytes=1024)
+
+    result = await downloader._fetch_bytes(FakeSession(), "https://example.org/image.jpg")
+
+    assert result is None
+    assert calls == ["https://example.org/image.jpg"]
