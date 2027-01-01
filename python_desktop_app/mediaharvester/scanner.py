@@ -299,7 +299,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     media.extend(dynamic_media); links.extend(dynamic_links)
                 except Exception: pass
             for raw in media:
-                absolute=urljoin(response.url,raw); kind=classify_url(absolute) or take_rule_kind(absolute)
+                absolute=urljoin(response.url,raw); rule_kind=take_rule_kind(absolute); kind=classify_url(absolute) or rule_kind
                 if "video" in selected and is_video_page(absolute): kind="video"
                 if kind in selected: add_found(absolute,kind,url)
             for raw in links:
