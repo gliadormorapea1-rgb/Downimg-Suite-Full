@@ -25,7 +25,7 @@ def classify_url(url):
 
 def validate_public_url(url):
     p = urlparse(url)
-    if p.scheme not in ("http","https") or not p.hostname: return False
+    if p.scheme not in ("http","https") or not p.hostname or p.username or p.password: return False
     try:
         addresses = socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80), type=socket.SOCK_STREAM)
         return bool(addresses) and all(ipaddress.ip_address(item[4][0].split("%")[0]).is_global for item in addresses)
@@ -46,6 +46,43 @@ def _srcset_urls(value, base):
         candidates.append((score,urljoin(base,bits[0])))
     return [url for _,url in sorted(candidates, key=lambda item:item[0], reverse=True)]
 
+def _safe_get(session, url, timeout=25, max_bytes=4*1024*1024):
+    """Requests helper that validates every redirect before making the next request."""
+    current_url = url
+    for _hop in range(6):
+        if not validate_public_url(current_url):
+            raise ValueError("رفض طلب إلى عنوان غير عام أو غير صالح")
+        response = session.get(
+            current_url, timeout=timeout, allow_redirects=False, stream=True
+        )
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("Location")
+            response.close()
+            if not location:
+                raise ValueError("تحويل HTTP لا يحتوي على عنوان وجهة")
+            current_url = urljoin(current_url, location)
+            continue
+        response.raise_for_status()
+        length = response.headers.get("Content-Length")
+        if length and length.isdigit() and int(length) > max_bytes:
+            response.close()
+            raise ValueError("استجابة أكبر من الحد المسموح")
+        chunks = []
+        total = 0
+        for chunk in response.iter_content(65536):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > max_bytes:
+                response.close()
+                raise ValueError("استجابة أكبر من الحد المسموح")
+            chunks.append(chunk)
+        response._content = b"".join(chunks)
+        response._content_consumed = True
+        return response
+    raise ValueError("تجاوز الطلب الحد المسموح من التحويلات")
+
+
 def _sitemaps(root, session, limit=1500):
     p=urlparse(root); origin=f"{p.scheme}://{p.netloc}"
     queue=[origin+"/sitemap.xml",origin+"/sitemap_index.xml"]; seen=set(); pages=[]
@@ -54,7 +91,7 @@ def _sitemaps(root, session, limit=1500):
         if url in seen: continue
         seen.add(url)
         try:
-            response=session.get(url,timeout=12); response.raise_for_status()
+            response=_safe_get(session,url,timeout=12,max_bytes=2*1024*1024)
             xml=ET.fromstring(response.content)
         except Exception: continue
         for node in xml.iter():
@@ -154,7 +191,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     root=urlparse(start_url); queue=deque([(start_url,0)]); visited=set(); found={}
     robots=RobotFileParser()
     try:
-        rr=session.get(f"{root.scheme}://{root.netloc}/robots.txt",timeout=8)
+        rr=_safe_get(session,f"{root.scheme}://{root.netloc}/robots.txt",timeout=8,max_bytes=256*1024)
         robots.parse(rr.text.splitlines() if rr.ok else [])
     except Exception: robots.parse([])
     if include_sitemap: queue.extend((u,0) for u in _sitemaps(start_url,session))
@@ -169,6 +206,12 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         try:
             from playwright.sync_api import sync_playwright
             browser=sync_playwright().start(); context=browser.chromium.launch(headless=True); page=context.new_page(user_agent=UA)
+            def guard_request(route):
+                if validate_public_url(route.request.url):
+                    route.continue_()
+                else:
+                    route.abort("blockedbyclient")
+            page.route("**/*", guard_request)
         except Exception:
             if browser:
                 try: browser.stop()
@@ -183,7 +226,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
             try:
-                response=session.get(url,timeout=25); response.raise_for_status()
+                response=_safe_get(session,url,timeout=25,max_bytes=4*1024*1024)
             except requests.RequestException: continue
             direct=classify_url(response.url)
             if direct:
