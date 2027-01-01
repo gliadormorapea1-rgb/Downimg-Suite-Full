@@ -420,3 +420,20 @@ def test_srcset_width_descriptors_rank_above_density_descriptors():
         "https://example.org/page",
     )
     assert chosen == "https://example.org/width-2400.jpg"
+
+
+def test_gallery_dl_candidate_uses_existing_image_database_schema():
+    from crawler.engine import _gallery_dl_candidate
+
+    candidate = _gallery_dl_candidate(
+        "https://cdn.example.org/original.jpg",
+        "https://example.org/gallery",
+        "Sample gallery",
+    )
+    assert candidate["image_url"] == "https://cdn.example.org/original.jpg"
+    assert candidate["source_webpage_url"] == "https://example.org/gallery"
+    assert candidate["source_domain"] == "example.org"
+    assert candidate["page_title"] == "Sample gallery"
+    assert candidate["extraction_method"] == "gallery_dl"
+    assert candidate["confidence_level"] == "Medium"
+    assert candidate["is_icon_or_logo"] is False
