@@ -45,8 +45,8 @@ def test_gallery_dl_uses_url_extraction_mode_and_never_download_mode(monkeypatch
 
     calls = []
 
-    def fake_run(url, timeout):
-        calls.append((url, timeout))
+    def fake_run(url, timeout, validate_public_url):
+        calls.append((url, timeout, validate_public_url("https://cdn.example.test/photo.jpg")))
         return "https://cdn.example.test/photo.jpg\n"
 
     monkeypatch.setattr(hybrid_extractors, "_run_gallery_dl_url_job", fake_run)
@@ -64,4 +64,4 @@ def test_gallery_dl_uses_url_extraction_mode_and_never_download_mode(monkeypatch
         "page": "https://example.test/gallery",
         "extractor": "gallery-dl",
     }]
-    assert calls == [("https://example.test/gallery", 45)]
+    assert calls == [("https://example.test/gallery", 45, True)]
