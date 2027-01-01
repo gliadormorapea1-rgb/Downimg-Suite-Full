@@ -133,7 +133,7 @@ def _extract(html, base):
     for el in soup.find_all(True):
         tag=el.name.lower()
         if tag=="img": continue
-        for attr in ("src","data-src","data-original","data-lazy-src","data-url","data-file","poster","href","data"):
+        for attr in ("src","data-src","data-original","data-lazy-src","data-url","data-file","poster","href","data","action","formaction"):
             value=el.get(attr)
             if not value: continue
             target=urljoin(base,str(value).strip())
@@ -148,7 +148,7 @@ def _extract(html, base):
         action=form.get("action")
         if action: links.append(urljoin(base, str(action).strip()))
     for meta in soup.select('meta[http-equiv="refresh"]'):
-        match=re.search(r"url\\s*=\\s*['\\\"]?([^'\\\"]+)", str(meta.get("content","")), re.I)
+        match=re.search(r"url\s*=\s*['\\\"]?([^'\\\"]+)", str(meta.get("content","")), re.I)
         if match: links.append(urljoin(base, match.group(1).strip()))
     for style in soup.find_all("style"):
         media.extend(urljoin(base,x.strip().strip(chr(34)+chr(39))) for x in re.findall(r"url\((.*?)\)",style.get_text(" "),re.I))
