@@ -164,10 +164,18 @@ def _probe_media_kind(url: str, validate_public_url):
     return None
 
 
+def _gallery_dl_supports_url(url: str) -> bool:
+    try:
+        from gallery_dl import extractor
+        return extractor.find(url) is not None
+    except Exception:
+        return False
+
+
 def extract_gallery_dl_urls(url: str, selected, classify_url, validate_public_url,
                             timeout: int = 45, max_results: int = 5000):
     """Use gallery-dl's site-specific extractors without delegating file downloads."""
-    if classify_url(url):
+    if classify_url(url) or not _gallery_dl_supports_url(url):
         return []
     command = [sys.executable, "-m", "gallery_dl", "--get-urls", "--no-colors", url]
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
