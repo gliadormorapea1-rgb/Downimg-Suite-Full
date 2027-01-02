@@ -21,10 +21,39 @@ from crawler.url_utils import is_crawlable_html_url, is_same_site, normalize_url
 from database.db import ImageDatabase
 from downloader.image_downloader import ImageDownloader
 from exporters.excel_exporter import export_csv, export_excel, export_json
-from extractors.image_extractor import extract_images_and_links
+from extractors.image_extractor import extract_images_and_links, IMAGE_EXT_RE
+from mediaharvester.hybrid_extractors import (
+    ensure_rules_file, extract_gallery_dl_urls, extract_rule_urls,
+)
 from utils.config import CrawlConfig
 from utils.logging_setup import setup_logger
 from utils.security import validate_public_url
+
+def _classify_gallery_image(url: str):
+    return "image" if IMAGE_EXT_RE.search(url or "") else None
+
+
+def _gallery_dl_candidate(image_url: str, page_url: str, page_title: str = "") -> Dict:
+    """Adapt a site-extractor URL to the existing caption/database schema."""
+    return {
+        "image_url": image_url,
+        "source_webpage_url": page_url,
+        "source_domain": urlparse(page_url).hostname or "",
+        "page_title": page_title or "",
+        "section_heading": "",
+        "caption": "",
+        "description": "",
+        "surrounding_text": "",
+        "alt_text": "",
+        "title_attr": "",
+        "extraction_method": "gallery_dl",
+        "confidence_level": "Medium",
+        "is_icon_or_logo": False,
+        "source_license": "",
+        "license_url": "",
+        "tags": [],
+    }
+
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -173,6 +202,18 @@ class WebsiteCrawler:
             return
 
         root = normalize_url(self.config.start_url)
+        rules_path = ensure_rules_file()
+        self._emit_log("info", f"Custom LinkCrawler rules file: {rules_path}")
+        gallery_items = []
+        try:
+            gallery_items = await asyncio.to_thread(
+                extract_gallery_dl_urls, root, {"image"}, _classify_gallery_image,
+                lambda candidate: validate_public_url(candidate)[0],
+            )
+            if gallery_items:
+                self._emit_log("info", f"gallery-dl found {len(gallery_items)} site-specific image URL(s).")
+        except Exception as exc:
+            self._emit_log("warning", f"gallery-dl unavailable for this site; using the general crawler: {exc}")
         if not (resume_saved and self._load_state_if_available()):
             self.queue.clear()
             self.visited.clear()
@@ -256,6 +297,19 @@ class WebsiteCrawler:
                         continue
 
                     title, candidates, links = extract_images_and_links(html, url)
+                    rule_media, rule_links = extract_rule_urls(html, url, _classify_gallery_image)
+                    links.extend(rule_links)
+                    existing_image_urls = {item.get("image_url") for item in candidates}
+                    for image_url, rule_kind in rule_media:
+                        if rule_kind == "image" and image_url not in existing_image_urls:
+                            candidates.append(_gallery_dl_candidate(image_url, url, title))
+                            existing_image_urls.add(image_url)
+                    if url == root:
+                        for item in gallery_items:
+                            image_url = item["url"]
+                            if image_url not in existing_image_urls:
+                                candidates.append(_gallery_dl_candidate(image_url, root, title))
+                                existing_image_urls.add(image_url)
                     self._emit_log(
                         "info",
                         f"Parsed '{title or url}': {len(candidates)} image candidate(s), {len(links)} link(s)",
@@ -264,12 +318,26 @@ class WebsiteCrawler:
                     if depth < self.config.max_depth:
                         for link in links:
                             norm = normalize_url(link)
+                            if not norm or norm in self.queued:
+                                continue
+                            parsed = urlparse(norm)
+                            path_query = (parsed.path + "?" + parsed.query).lower()
+                            download_hint = any(token in path_query for token in (
+                                "download", "attachment", "export", "getfile", "get-file",
+                                "redirect", "file=", "media", "document", "تحميل", "تنزيل"
+                            ))
+                            direct_file = parsed.path.lower().endswith((
+                                ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif",
+                                ".pdf", ".mp4", ".webm", ".mov", ".mkv", ".m3u8", ".mpd"
+                            ))
                             if (
-                                norm
-                                and is_same_site(norm, root)
-                                and is_crawlable_html_url(norm)
-                                and norm not in self.queued
+                                (is_same_site(norm, root) and is_crawlable_html_url(norm))
+                                or (download_hint and is_crawlable_html_url(norm))
+                                or direct_file
                             ):
+                                safe, _reason = validate_public_url(norm)
+                                if not safe:
+                                    continue
                                 self.queued.add(norm)
                                 self.queue.append((norm, depth + 1))
                                 self.stats["discovered"] += 1
@@ -362,18 +430,33 @@ class WebsiteCrawler:
                     # Trigger lazy-loaded images and bounded infinite-scroll feeds.
                     previous_height = 0
                     stable_rounds = 0
+                    load_more_clicks = 0
                     scroll_limit = max(1, min(int(self.config.max_scrolls), 12))
                     for _ in range(scroll_limit):
                         height = await page.evaluate("document.body.scrollHeight")
                         await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                         await page.wait_for_timeout(max(100, int(self.config.scroll_pause_ms)))
                         new_height = await page.evaluate("document.body.scrollHeight")
+                        clicked = 0
+                        if load_more_clicks < 5:
+                            clicked = await page.evaluate("""() => {
+                              const rx=/(load more|show more|more results|عرض المزيد|تحميل المزيد|المزيد)/i;
+                              const items=[...document.querySelectorAll('button,[role=button]')].filter(e=>{
+                                const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test([e.innerText,e.getAttribute('aria-label'),e.title].join(' '));
+                              }).slice(0,1);
+                              for(const e of items)e.click();
+                              return items.length;
+                            }""")
+                            if clicked:
+                                load_more_clicks += clicked
+                                await page.wait_for_timeout(500)
                         if new_height <= height or new_height == previous_height:
                             stable_rounds += 1
                         else:
                             stable_rounds = 0
                         previous_height = new_height
-                        if stable_rounds >= 2:
+                        if stable_rounds >= 2 and not clicked:
                             break
                 except Exception as exc:
                     self._emit_log("warning", f"Lazy-load scrolling ended early: {exc}")

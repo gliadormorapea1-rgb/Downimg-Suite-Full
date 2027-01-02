@@ -164,17 +164,20 @@ class MainWindow(QMainWindow):
         self.spin_pages = QSpinBox(); self.spin_pages.setRange(1, 5000); self.spin_pages.setValue(100)
         self.spin_min_w = QSpinBox(); self.spin_min_w.setRange(0, 4000); self.spin_min_w.setValue(160)
         self.spin_min_h = QSpinBox(); self.spin_min_h.setRange(0, 4000); self.spin_min_h.setValue(120)
-        self.chk_robots = QCheckBox("Respect robots.txt"); self.chk_robots.setChecked(True)
+        self.spin_min_size = QSpinBox(); self.spin_min_size.setRange(0, 100000); self.spin_min_size.setValue(2)
+        self.chk_robots = QCheckBox("Respect robots.txt"); self.chk_robots.setChecked(False)
+        self.chk_robots.setToolTip("عند إلغاء التحديد سيتم تجاهل تعليمات robots.txt وفحص الصفحات دون استبعادها بسبب الملف.")
         self.chk_playwright = QCheckBox("Enable Playwright JS rendering"); self.chk_playwright.setChecked(False)
         self.chk_icons = QCheckBox("Include icons and logos"); self.chk_icons.setChecked(False)
         sg.addWidget(QLabel("Max crawl depth:"), 0, 0); sg.addWidget(self.spin_depth, 0, 1)
         sg.addWidget(QLabel("Max pages:"), 1, 0); sg.addWidget(self.spin_pages, 1, 1)
         sg.addWidget(QLabel("Min image width (px):"), 2, 0); sg.addWidget(self.spin_min_w, 2, 1)
         sg.addWidget(QLabel("Min image height (px):"), 3, 0); sg.addWidget(self.spin_min_h, 3, 1)
-        sg.addWidget(self.chk_robots, 4, 0, 1, 2)
-        sg.addWidget(self.chk_playwright, 5, 0, 1, 2)
-        sg.addWidget(self.chk_icons, 6, 0, 1, 2)
-        sg.setRowStretch(7, 1)
+        sg.addWidget(QLabel("Min image file size (KB):"), 4, 0); sg.addWidget(self.spin_min_size, 4, 1)
+        sg.addWidget(self.chk_robots, 5, 0, 1, 2)
+        sg.addWidget(self.chk_playwright, 6, 0, 1, 2)
+        sg.addWidget(self.chk_icons, 7, 0, 1, 2)
+        sg.setRowStretch(8, 1)
         self.tabs.addTab(settings_tab, "Crawler Settings")
 
         self._refresh_table()
@@ -192,6 +195,7 @@ class MainWindow(QMainWindow):
             max_pages=self.spin_pages.value(),
             min_width=self.spin_min_w.value(),
             min_height=self.spin_min_h.value(),
+            min_file_size_bytes=self.spin_min_size.value() * 1024,
             respect_robots=self.chk_robots.isChecked(),
             use_playwright=self.chk_playwright.isChecked(),
             include_icons_and_logos=self.chk_icons.isChecked(),

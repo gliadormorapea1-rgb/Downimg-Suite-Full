@@ -41,29 +41,42 @@ def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
 
 class MainWindow(QMainWindow):
     def __init__(self):
-        super().__init__(); self.setWindowTitle("MediaHarvester — Images, PDFs & Videos"); self.resize(1120,800)
+        super().__init__(); self.setWindowTitle("MediaHarvester — Images, PDFs, Videos & Audio"); self.resize(1120,800)
         self.output=Path.home()/"Downloads"/"MediaHarvester"; self.index_source_root=self.output; self.thread=None; self.worker=None
         self.pdf_candidates=[]; self.pdf_download_mode=False
         tabs=QTabWidget(); self.setCentralWidget(tabs); home=QWidget(); v=QVBoxLayout(home)
         v.addWidget(QLabel("أضف عدة مواقع — رابط واحد في كل سطر"))
         self.urls=QTextEdit(); self.urls.setPlaceholderText("https://example.com\nhttps://another-site.com"); self.urls.setMaximumHeight(110); v.addWidget(self.urls)
         group=QGroupBox("أنواع الملفات"); row=QHBoxLayout(group)
-        self.images=QCheckBox("Images"); self.pdfs=QCheckBox("PDFs"); self.videos=QCheckBox("Videos"); self.images.setChecked(False)
-        for box in (self.images,self.pdfs,self.videos): row.addWidget(box)
+        self.images=QCheckBox("Images"); self.pdfs=QCheckBox("PDFs"); self.videos=QCheckBox("Videos"); self.audio=QCheckBox("Audio"); self.images.setChecked(True)
+        for box in (self.images,self.pdfs,self.videos,self.audio): row.addWidget(box)
         v.addWidget(group)
         opts=QHBoxLayout(); self.pages=QSpinBox(); self.pages.setRange(1,5000); self.pages.setValue(100)
         self.depth=QSpinBox(); self.depth.setRange(0,10); self.depth.setValue(2)
         self.scrolls=QSpinBox(); self.scrolls.setRange(1,30); self.scrolls.setValue(8)
+        self.download_workers=QSpinBox(); self.download_workers.setRange(1,8); self.download_workers.setValue(3)
+        self.download_workers.setToolTip("عدد الملفات التي يتم تنزيلها بالتوازي (1 إلى 8)")
+        self.min_width=QSpinBox(); self.min_width.setRange(0,10000); self.min_width.setValue(0)
+        self.min_height=QSpinBox(); self.min_height.setRange(0,10000); self.min_height.setValue(0)
+        self.min_size=QSpinBox(); self.min_size.setRange(0,100000); self.min_size.setValue(0)
+        self.min_size.setSuffix(" KB")
+        self.min_width.setToolTip("0 = بدون حد أدنى للعرض")
+        self.min_height.setToolTip("0 = بدون حد أدنى للارتفاع")
+        self.min_size.setToolTip("0 = تنزيل الصور مهما كان حجم الملف")
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
-        self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
-        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),("",self.sitemap),("",self.js)):
+        self.js=QCheckBox("JavaScript واكتشاف الفيديوهات المضمنة"); self.js.setChecked(True)
+        self.js.setToolTip("يشغّل Chromium ويراقب طلبات الشبكة لاكتشاف الفيديوهات والمشغلات التي لا تعرض رابطًا مباشرًا في HTML.")
+        for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),
+                             ("تنزيلات متوازية",self.download_workers),
+                             ("أقل عرض للصورة px",self.min_width),("أقل ارتفاع للصورة px",self.min_height),
+                             ("أقل حجم للصورة",self.min_size),("",self.sitemap),("",self.js)):
             if label: opts.addWidget(QLabel(label))
             opts.addWidget(widget)
         v.addLayout(opts)
         folder=QHBoxLayout(); self.folder=QLabel(str(self.output)); choose=QPushButton("اختيار مجلد"); choose.clicked.connect(self.choose_folder)
         folder.addWidget(self.folder,1); folder.addWidget(choose); v.addLayout(folder)
         buttons=QHBoxLayout(); self.start=QPushButton("ابدأ الفحص والتنزيل المباشر"); self.start.clicked.connect(self.start_job)
-        self.stop=QPushButton("إيقاف بعد الملف الحالي"); self.stop.setEnabled(False); self.stop.clicked.connect(self.stop_job)
+        self.stop=QPushButton("إيقاف بدء تنزيلات جديدة"); self.stop.setEnabled(False); self.stop.clicked.connect(self.stop_job)
         refresh=QPushButton("تحديث المكتبة"); refresh.clicked.connect(self.refresh_library)
         for b in (self.start,self.stop,refresh): buttons.addWidget(b)
         v.addLayout(buttons)
@@ -109,13 +122,16 @@ class MainWindow(QMainWindow):
         if path: self.output=Path(path); self.folder.setText(path); self.refresh_library()
     def start_job(self):
         urls, invalid = parse_input_urls(self.urls.toPlainText())
-        kinds={k for box,k in ((self.images,"image"),(self.pdfs,"pdf"),(self.videos,"video")) if box.isChecked()}
+        kinds={k for box,k in ((self.images,"image"),(self.pdfs,"pdf"),(self.videos,"video"),(self.audio,"audio")) if box.isChecked()}
         if not urls or invalid or not kinds:
             details = ("روابط غير صحيحة: "+", ".join(invalid[:3])) if invalid else "أدخل رابطًا واحدًا على الأقل واختر نوع ملفات."
             QMessageBox.warning(self,"تنبيه",details); return
         self.pdf_candidates=[]; self.pdf_table.setRowCount(0); self.pdf_search.clear(); self.pdf_download.setEnabled(False)
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
-            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value()),False)
+            self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value(),
+            min_width=self.min_width.value(),min_height=self.min_height.value(),
+            min_file_size_bytes=self.min_size.value()*1024,
+            download_workers=self.download_workers.value()),False)
     def start_worker(self,worker,pdf_mode):
         self.pdf_download_mode=pdf_mode; self.start.setEnabled(False); self.pdf_download.setEnabled(False)
         self.stop.setEnabled(True); self.log.addItem("بدأت المهمة...")
@@ -159,7 +175,8 @@ class MainWindow(QMainWindow):
     def download_selected_pdfs(self):
         selected=self.selected_pdf_items()
         if not selected: return
-        self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected),True)
+        self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected,
+            download_workers=self.download_workers.value()),True)
     def choose_index_source(self):
         path=QFileDialog.getExistingDirectory(self,"اختيار مجلد المكتبة القديمة",str(self.index_source_root))
         if path:
@@ -227,7 +244,7 @@ class MainWindow(QMainWindow):
         else:
             self.download_bar.setRange(0,0); self.download_label.setText(f"تنزيل: {name} — {done/1048576:.1f} MB (الحجم غير معروف)")
     def stop_job(self):
-        if self.worker: self.worker.stop(); self.stop.setEnabled(False); self.log.addItem("سيتم الإيقاف بعد الملف الجاري.")
+        if self.worker: self.worker.stop(); self.stop.setEnabled(False); self.log.addItem("سيتم إيقاف الزحف وعدم بدء تنزيلات جديدة، مع ترك الملفات الجاري تنزيلها حتى تنتهي.")
     def finish_job(self):
         self.start.setEnabled(True); self.stop.setEnabled(False); self.download_bar.setRange(0,100)
         self.download_label.setText("انتهت المهمة"); self.refresh_library()

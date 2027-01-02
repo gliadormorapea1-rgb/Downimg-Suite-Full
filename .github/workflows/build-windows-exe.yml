@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
     paths:
       - "python_desktop_app/**"
       - ".github/workflows/build-windows-exe.yml"
@@ -16,7 +18,7 @@ on:
       - ".github/workflows/build-windows-exe.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -27,8 +29,14 @@ jobs:
         working-directory: python_desktop_app
 
     steps:
-      - name: Check out main
+      - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Set release version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.2.2' }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Set up Python 3.11 x64
         uses: actions/setup-python@v5
@@ -48,7 +56,7 @@ jobs:
       - name: Run test suite
         run: python -m pytest -q tests
 
-      - name: Build both desktop applications and setup installer
+      - name: Build unified desktop application and setup installer
         shell: cmd
         run: build_windows.bat
 
@@ -56,14 +64,17 @@ jobs:
         shell: pwsh
         run: |
           $required = @(
-            "dist/DownimgNext/DownimgNext.exe",
-            "dist/MediaHarvester/MediaHarvester.exe",
+            "dist/DownimgSuite/DownimgSuite.exe",
+            "dist/DownimgSuite/version.json",
+            "dist/updater/DownimgUpdater.exe",
             "dist/installer/DownimgSuite-Setup.exe"
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Missing build output: $file" }
             $item = Get-Item $file
-            if ($item.Length -lt 1MB) { throw "Build output is unexpectedly small: $file ($($item.Length) bytes)" }
+            if ($file -ne "dist/DownimgSuite/version.json" -and $item.Length -lt 1MB) {
+              throw "Build output is unexpectedly small: $file ($($item.Length) bytes)"
+            }
             Write-Host "$($item.FullName) - $($item.Length) bytes"
           }
 
@@ -73,8 +84,59 @@ jobs:
           name: Downimg-Suite-Windows-x64
           path: |
             python_desktop_app/dist/installer/DownimgSuite-Setup.exe
-            python_desktop_app/dist/DownimgNext/
-            python_desktop_app/dist/MediaHarvester/
+            python_desktop_app/dist/DownimgSuite/
+            python_desktop_app/dist/updater/
           if-no-files-found: error
           compression-level: 6
           retention-days: 30
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+      - name: Download built Windows package
+        uses: actions/download-artifact@v4
+        with:
+          name: Downimg-Suite-Windows-x64
+          path: release-package
+      - name: Prepare full release archive
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME
+          $app = Get-ChildItem release-package -Directory | Where-Object { $_.Name -eq 'DownimgSuite' } | Select-Object -First 1
+          if (-not $app) { throw 'DownimgSuite app folder missing from build artifact.' }
+          Compress-Archive -Path "$($app.FullName)\*" -DestinationPath "DownimgSuite-Full-$version.zip" -CompressionLevel Optimal
+          $setup = Get-ChildItem release-package -Recurse -Filter 'DownimgSuite-Setup.exe' | Select-Object -First 1
+          if ($setup) { Copy-Item $setup.FullName . }
+      - name: Build differential package from previous release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $previous = gh release list --limit 1 --json tagName | ConvertFrom-Json | Select-Object -First 1
+          if ($previous) {
+            $baseVersion = $previous.tagName.TrimStart('v')
+            New-Item -ItemType Directory -Force -Path previous-release | Out-Null
+            gh release download $previous.tagName --pattern "DownimgSuite-Full-$($previous.tagName).zip" --dir previous-release
+            $baseZip = Get-ChildItem previous-release -Filter '*.zip' | Select-Object -First 1
+            if (-not $baseZip) { throw 'Previous release full archive is missing; cannot safely create a delta.' }
+            Expand-Archive -Path $baseZip.FullName -DestinationPath previous-release/app -Force
+            python python_desktop_app/tools/build_delta.py --base previous-release/app --target release-package/DownimgSuite --from-version $baseVersion --to-version $version --output "DownimgSuite-Delta-$baseVersion-to-$version.zip"
+          } else {
+            Write-Host 'First release: no delta is published; the full installer is the baseline.'
+          }
+      - name: Publish release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @("DownimgSuite-Full-$env:GITHUB_REF_NAME.zip")
+          $setup = Get-ChildItem -Filter 'DownimgSuite-Setup.exe' | Select-Object -First 1
+          if ($setup) { $assets += $setup.Name }
+          $delta = Get-ChildItem -Filter 'DownimgSuite-Delta-*.zip' | Select-Object -First 1
+          if ($delta) { $assets += $delta.Name }
+          gh release create $env:GITHUB_REF_NAME $assets --title "Downimg Suite $env:GITHUB_REF_NAME" --generate-notes

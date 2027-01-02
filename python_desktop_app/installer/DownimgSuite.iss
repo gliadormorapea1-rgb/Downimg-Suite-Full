@@ -1,5 +1,5 @@
 #define AppName "Downimg Suite"
-#define AppVersion "1.1.0"
+#define AppVersion GetEnv("APP_VERSION")
 #define AppPublisher "Downimg Suite"
 
 [Setup]
@@ -8,6 +8,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\Downimg Suite
+UsePreviousAppDir=yes
 DefaultGroupName={#AppName}
 OutputDir=..\dist\installer
 OutputBaseFilename=DownimgSuite-Setup
@@ -17,22 +18,27 @@ WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
+CloseApplications=yes
+RestartApplications=no
+SetupLogging=yes
+UninstallDisplayIcon={app}\DownimgSuite.exe
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create desktop shortcuts for both tools"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\DownimgNext\*"; DestDir: "{app}\DownimgNext"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\MediaHarvester\*"; DestDir: "{app}\MediaHarvester"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Reuse the existing installation directory. User downloads/configuration are kept outside {app}.
+; The same AppId makes this an upgrade of the existing Downimg Suite installation.
+Source: "..\dist\DownimgSuite\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\updater\DownimgUpdater.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\DownimgNext"; Filename: "{app}\DownimgNext\DownimgNext.exe"; WorkingDir: "{app}\DownimgNext"
-Name: "{group}\MediaHarvester"; Filename: "{app}\MediaHarvester\MediaHarvester.exe"; WorkingDir: "{app}\MediaHarvester"
-Name: "{autodesktop}\DownimgNext"; Filename: "{app}\DownimgNext\DownimgNext.exe"; WorkingDir: "{app}\DownimgNext"; Tasks: desktopicon
-Name: "{autodesktop}\MediaHarvester"; Filename: "{app}\MediaHarvester\MediaHarvester.exe"; WorkingDir: "{app}\MediaHarvester"; Tasks: desktopicon
+Name: "{group}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"
+Name: "{group}\Check for Downimg Suite updates"; Filename: "{app}\DownimgUpdater.exe"; Parameters: """{app}"""; WorkingDir: "{app}"
+Name: "{autodesktop}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
-; Deliberately no [Run] section: installation never starts either application.
-; No auto-start, scheduled task, service, or background agent is registered.
+; Existing app data and downloads are not removed during an upgrade.
+; One launcher opens both tools as tabs. No background service or auto-start.

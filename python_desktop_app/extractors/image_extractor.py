@@ -12,10 +12,14 @@ CSS_URL_RE = re.compile(r'url\(\s*["\']?([^"\')]+)["\']?\s*\)', re.IGNORECASE)
 ICON_RE = re.compile(r"(logo|icon|favicon|sprite|badge|social|pixel|spacer)", re.IGNORECASE)
 
 # Attributes commonly used by CMSs/CDNs for the original or largest image.
-FULL_IMAGE_ATTRS = (
-    "data-original", "data-original-src", "data-hi-res-src", "data-full-src",
-    "data-zoom-image", "data-large_image", "data-lazy-src", "data-src", "src",
+# Explicit original/zoom URLs must outrank responsive thumbnails. Generic lazy
+# attributes are considered only after srcset candidates have been evaluated.
+ORIGINAL_IMAGE_ATTRS = (
+    "data-original", "data-original-src", "data-full", "data-full-src",
+    "data-hi-res-src", "data-zoom-image", "data-large_image",
+    "data-large-file", "data-original-url", "data-image-original",
 )
+FALLBACK_IMAGE_ATTRS = ("data-lazy-src", "data-src", "src")
 
 
 def _srcset_candidates(srcset: Optional[str], base_url: str) -> List[Tuple[float, str]]:
@@ -32,12 +36,14 @@ def _srcset_candidates(srcset: Optional[str], base_url: str) -> List[Tuple[float
         score = 1.0
         if desc.endswith("w"):
             try:
-                score = float(desc[:-1])
+                # Width descriptors are absolute pixels; keep them ahead of
+                # density descriptors, whose rendered width is context-dependent.
+                score = 1_000_000_000.0 + float(desc[:-1])
             except ValueError:
                 pass
         elif desc.endswith("x"):
             try:
-                score = float(desc[:-1]) * 1000.0
+                score = float(desc[:-1])
             except ValueError:
                 pass
         candidates.append((score, url))
@@ -50,29 +56,41 @@ def pick_best_srcset(srcset: Optional[str], base_url: str) -> Optional[str]:
 
 
 def _resolve_img_url(tag: Tag, page_url: str) -> Optional[str]:
-    """Choose the largest declared responsive source, not the first <picture> source."""
-    candidates: List[Tuple[float, int, str]] = []
-    picture = tag.find_parent("picture")
-    if picture:
-        for source in picture.find_all("source"):
-            for attr in ("srcset", "data-srcset"):
-                candidates.extend(
-                    (score, 4, url) for score, url in
-                    _srcset_candidates(source.get(attr), page_url)
-                )
+    """Prefer explicit original links, then the largest responsive source, then thumbnails."""
+    candidates: List[Tuple[int, float, str]] = []
 
-    for attr in ("data-srcset", "data-lazy-srcset", "srcset"):
+    # A linked image commonly opens the full-resolution asset in a lightbox.
+    parent_link = tag.find_parent("a", href=True)
+    if parent_link:
+        href = str(parent_link.get("href", "")).strip()
+        if href and not href.startswith(("data:", "blob:")) and IMAGE_EXT_RE.search(href):
+            candidates.append((4, 0.0, urljoin(page_url, href)))
+
+    # CMS-specific original/zoom fields are stronger evidence than srcset.
+    for priority, attr in enumerate(ORIGINAL_IMAGE_ATTRS):
+        value = str(tag.get(attr, "")).strip()
+        if value and not value.startswith(("data:", "blob:")):
+            candidates.append((3, -float(priority), urljoin(page_url, value)))
+
+    picture = tag.find_parent("picture")
+    srcset_tags = picture.find_all("source") if picture else []
+    for source in srcset_tags:
+        for attr in ("data-srcset", "srcset"):
+            candidates.extend(
+                (2, score, url) for score, url in
+                _srcset_candidates(source.get(attr), page_url)
+            )
+
+    for attr in ("data-original-srcset", "data-srcset", "data-lazy-srcset", "srcset"):
         candidates.extend(
-            (score, 4, url) for score, url in
+            (2, score, url) for score, url in
             _srcset_candidates(tag.get(attr), page_url)
         )
 
-    # Prefer explicit full/original/zoom attributes over a plain thumbnail src
-    # when no srcset size descriptor is available.
-    for priority, attr in enumerate(FULL_IMAGE_ATTRS):
+    for priority, attr in enumerate(FALLBACK_IMAGE_ATTRS):
         value = str(tag.get(attr, "")).strip()
         if value and not value.startswith(("data:", "blob:")):
-            candidates.append((0.0, 3 if priority < 5 else 1, urljoin(page_url, value)))
+            candidates.append((1, -float(priority), urljoin(page_url, value)))
 
     valid = [
         item for item in candidates

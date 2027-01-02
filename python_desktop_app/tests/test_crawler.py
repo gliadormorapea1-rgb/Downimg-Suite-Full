@@ -385,3 +385,55 @@ async def test_image_downloader_blocks_private_redirect_targets(monkeypatch):
 
     assert result is None
     assert calls == ["https://example.org/image.jpg"]
+
+
+def test_original_image_attribute_beats_responsive_thumbnail_srcset():
+    html = """
+    <html><body>
+      <img src="/thumb/photo-160.jpg"
+           srcset="/thumb/photo-320.jpg 320w, /images/photo-1200.jpg 1200w"
+           data-original="/originals/photo-full.jpg"
+           alt="Full image">
+    </body></html>
+    """
+    _, candidates, _ = extract_images_and_links(html, "https://example.org/gallery")
+    assert candidates[0]["image_url"] == "https://example.org/originals/photo-full.jpg"
+
+
+def test_linked_image_uses_full_resolution_asset_href():
+    html = """
+    <html><body>
+      <a href="/uploads/full-resolution.jpg">
+        <img src="/thumbnails/preview.jpg" alt="Preview">
+      </a>
+    </body></html>
+    """
+    _, candidates, _ = extract_images_and_links(html, "https://example.org/gallery")
+    assert candidates[0]["image_url"] == "https://example.org/uploads/full-resolution.jpg"
+
+
+def test_srcset_width_descriptors_rank_above_density_descriptors():
+    from extractors.image_extractor import pick_best_srcset
+
+    chosen = pick_best_srcset(
+        "/density-3x.jpg 3x, /width-2400.jpg 2400w",
+        "https://example.org/page",
+    )
+    assert chosen == "https://example.org/width-2400.jpg"
+
+
+def test_gallery_dl_candidate_uses_existing_image_database_schema():
+    from crawler.engine import _gallery_dl_candidate
+
+    candidate = _gallery_dl_candidate(
+        "https://cdn.example.org/original.jpg",
+        "https://example.org/gallery",
+        "Sample gallery",
+    )
+    assert candidate["image_url"] == "https://cdn.example.org/original.jpg"
+    assert candidate["source_webpage_url"] == "https://example.org/gallery"
+    assert candidate["source_domain"] == "example.org"
+    assert candidate["page_title"] == "Sample gallery"
+    assert candidate["extraction_method"] == "gallery_dl"
+    assert candidate["confidence_level"] == "Medium"
+    assert candidate["is_icon_or_logo"] is False
