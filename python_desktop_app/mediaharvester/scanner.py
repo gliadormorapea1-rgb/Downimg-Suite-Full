@@ -229,6 +229,9 @@ def _kind_from_network_response(url, headers):
     if content_type.startswith("image/"):
         return "image"
     if content_type.startswith("video/"):
+        # MPEG-TS/fMP4 fragments are pieces of a stream, not standalone videos.
+        if content_type in {"video/mp2t", "video/iso.segment"}:
+            return None
         return "video"
     if content_type in {
         "application/vnd.apple.mpegurl",
