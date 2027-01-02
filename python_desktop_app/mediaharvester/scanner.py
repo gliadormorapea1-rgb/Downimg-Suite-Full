@@ -330,10 +330,6 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             visited.add(url)
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
-            direct_hint=classify_url(url)
-            if direct_hint:
-                add_found(url,direct_hint,url)
-                continue
             try:
                 response=_safe_get(session,url,timeout=25,max_bytes=4*1024*1024,read_body=False)
             except (requests.RequestException, ValueError) as exc:
@@ -359,7 +355,8 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 continue
             try:
                 _read_response_body(response,4*1024*1024)
-            except ValueError as exc:
+            except (requests.RequestException, ValueError) as exc:
+                _close_response(response)
                 if progress: progress(len(visited),len(found),f"{url} — {exc}")
                 continue
             body=response.text
