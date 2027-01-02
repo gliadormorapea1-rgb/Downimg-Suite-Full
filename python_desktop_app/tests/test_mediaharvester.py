@@ -339,3 +339,55 @@ def test_next_job_claim_is_exclusive_between_store_instances(tmp_path: Path):
 
     assert claimed_first is not None
     assert claimed_second is None
+
+
+def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch, tmp_path: Path):
+    from mediaharvester import downloader as downloader_module
+
+    url = "https://cdn.example.test/files/archive.bin"
+    target = tmp_path / "PDFs" / "archive.bin"
+    partial = downloader_module._partial_path(target, url)
+    partial.parent.mkdir(parents=True)
+    partial.write_bytes(b"abc")
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, content_range, body):
+            self.status_code = 206
+            self.headers = {
+                "Content-Range": content_range,
+                "Content-Length": str(len(body)),
+                "Content-Type": "application/octet-stream",
+            }
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def close(self):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, _chunk_size):
+            yield self.body
+
+    def fake_get(_url, **kwargs):
+        calls.append(kwargs["headers"].get("Range"))
+        if len(calls) == 1:
+            return FakeResponse("bytes 3-4/6", b"de")
+        return FakeResponse("bytes 5-5/6", b"f")
+
+    monkeypatch.setattr(downloader_module, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(downloader_module.requests, "get", fake_get)
+    path, _digest, size = downloader_module.download_file(
+        url, "pdf", tmp_path, retries=2
+    )
+
+    assert calls == ["bytes=3-", "bytes=5-"]
+    assert path.read_bytes() == b"abcdef"
+    assert size == 6
