@@ -20,7 +20,7 @@ def _check_image_quality(path: Path, min_width: int, min_height: int, min_file_s
     # not merely because an HTML page embeds an inline <svg> element.
     with path.open("rb") as stream:
         head = stream.read(4096).lower()
-    svg_head = head.lstrip(b"\\xef\\xbb\\xbf \\t\\r\\n")
+    svg_head = head.lstrip(b"\xef\xbb\xbf \t\r\n")
     if svg_head.startswith(b"<?xml"):
         declaration_end = svg_head.find(b"?>")
         if declaration_end >= 0:
