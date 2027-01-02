@@ -70,6 +70,7 @@ def test_apply_delta_rejects_path_traversal_before_writing(tmp_path: Path):
     install.mkdir()
     archive_path = tmp_path / "malicious.zip"
     manifest = {
+        "schema": 1,
         "from_version": "1.2.2",
         "to_version": "1.2.3",
         "files": [{"path": "../outside.txt", "sha256": "0" * 64}],
