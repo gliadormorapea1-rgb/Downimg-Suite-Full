@@ -243,7 +243,7 @@ def detect_stream_protection(manifest_text, content_type=""):
         for line in upper.splitlines():
             if not line.lstrip().startswith("#EXT-X-KEY"):
                 continue
-            method_match = re.search(r"\\bMETHOD\\s*=\\s*[\"']?([A-Z0-9-]+)", line)
+            method_match = re.search(r"\bMETHOD\s*=\s*["']?([A-Z0-9-]+)", line)
             if not method_match:
                 continue
             method = method_match.group(1)
