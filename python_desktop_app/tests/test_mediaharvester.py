@@ -60,6 +60,26 @@ def test_extensionless_stream_manifests_are_detected_from_mime_type():
         "video/mp4",
     )
 
+def test_browser_network_discoveries_are_deduplicated_and_bounded():
+    from mediaharvester.scanner import _remember_network_media
+
+    queue = []
+    seen = set()
+    assert _remember_network_media(
+        queue, seen, "https://cdn.example.test/a", "video", "video/mp4", limit=2
+    )
+    assert not _remember_network_media(
+        queue, seen, "https://cdn.example.test/a", "video", "video/mp4", limit=2
+    )
+    assert _remember_network_media(
+        queue, seen, "https://cdn.example.test/b", "image", "image/jpeg", limit=2
+    )
+    assert not _remember_network_media(
+        queue, seen, "https://cdn.example.test/c", "video", "video/mp4", limit=2
+    )
+    assert len(queue) == 2
+    assert queue[0][1] == "video"
+
 def test_extract_lazy_srcset_css_and_links():
     html = """<html><head><style>.hero{background:url('/img/bg.png')}</style></head>
     <body><img data-src='/img/a.jpg' srcset='/img/s.jpg 300w, /img/l.jpg 1200w'>
