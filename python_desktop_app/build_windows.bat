@@ -20,7 +20,7 @@ if errorlevel 1 goto :error
 set "PY=%CD%\.venv\Scripts\python.exe"
 
 echo [1/7] Checking Python dependencies...
-"%PY%" -c "import PySide6, playwright, aiohttp, aiofiles, bs4, lxml, PIL, openpyxl, fitz, requests, yt_dlp, gallery_dl" >nul 2>nul
+"%PY%" -c "import PySide6, playwright, aiohttp, aiofiles, bs4, lxml, PIL, openpyxl, fitz, requests, yt_dlp, gallery_dl, imageio_ffmpeg" >nul 2>nul
 if errorlevel 1 (
   "%PY%" -m pip install -r requirements.txt
   if errorlevel 1 goto :error
