@@ -290,8 +290,8 @@ def test_mismatched_content_range_discards_partial_and_restarts(monkeypatch, tmp
 
     assert calls[0]["Range"] == "bytes=3-"
     assert "Range" not in calls[1]
-    assert path.read_bytes() == b"abcdef"
-    assert size == 6
+    assert path.read_bytes() == b"%PDF-abc"
+    assert size == 8
 
 
 def test_content_range_parser_rejects_malformed_and_accepts_valid_values():
@@ -360,7 +360,7 @@ def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch
     target = tmp_path / "PDFs" / "archive.bin"
     partial = downloader_module._partial_path(target, url)
     partial.parent.mkdir(parents=True)
-    partial.write_bytes(b"abc")
+    partial.write_bytes(b"%PD")
     calls = []
 
     class FakeResponse:
