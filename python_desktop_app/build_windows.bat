@@ -19,14 +19,14 @@ if not exist ".venv\Scripts\python.exe" py -3.11 -m venv .venv
 if errorlevel 1 goto :error
 set "PY=%CD%\.venv\Scripts\python.exe"
 
-echo [1/6] Checking Python dependencies...
+echo [1/7] Checking Python dependencies...
 "%PY%" -c "import PySide6, playwright, aiohttp, aiofiles, bs4, lxml, PIL, openpyxl, fitz, requests, yt_dlp, gallery_dl" >nul 2>nul
 if errorlevel 1 (
   "%PY%" -m pip install -r requirements.txt
   if errorlevel 1 goto :error
 )
 
-echo [2/6] Preparing bundled Chromium...
+echo [2/7] Preparing bundled Chromium...
 set "PLAYWRIGHT_BROWSERS_PATH=%CD%\playwright-browsers"
 if not exist "%PLAYWRIGHT_BROWSERS_PATH%" mkdir "%PLAYWRIGHT_BROWSERS_PATH%"
 dir /b "%PLAYWRIGHT_BROWSERS_PATH%\chromium-*" >nul 2>nul
@@ -35,15 +35,15 @@ if errorlevel 1 (
   if errorlevel 1 goto :error
 )
 
-echo [3/6] Preparing output...
+echo [3/7] Preparing output...
 if exist "dist\DownimgSuite" rmdir /s /q "dist\DownimgSuite"
 if exist "dist\DownimgSuite" (echo [ERROR] Cannot clear old build output.& goto :error)
 
-echo [4/6] Building the unified application...
+echo [4/7] Building the unified application...
 "%PY%" -m PyInstaller --noconfirm --clean --windowed --onedir --name DownimgSuite --distpath dist --workpath build\DownimgSuite --paths . --collect-all playwright --collect-all aiohttp --collect-all PIL --collect-all openpyxl --collect-all fitz --collect-all yt_dlp --collect-all gallery_dl --collect-all imageio_ffmpeg --collect-all requests --collect-all certifi suite_main.py
 if errorlevel 1 goto :error
 
-echo [5/6] Bundling Chromium...
+echo [5/7] Bundling Chromium...
 xcopy "%PLAYWRIGHT_BROWSERS_PATH%" "dist\DownimgSuite\playwright-browsers\" /E /I /H /Y >nul
 if errorlevel 1 goto :error
 
