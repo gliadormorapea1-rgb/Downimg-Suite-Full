@@ -127,3 +127,13 @@ def test_scanner_follows_external_download_link_and_detects_pdf_by_content_type(
         "kind": "pdf",
         "page": "https://downloads.example.net/get?id=42",
     }]
+
+
+def test_download_candidate_detection_avoids_profile_false_positive():
+    from mediaharvester.scanner import is_download_candidate
+
+    assert is_download_candidate("https://example.test/profile") is False
+    assert is_download_candidate("https://example.test/account/profile-settings") is False
+    assert is_download_candidate("https://downloads.example.net/get?id=42") is True
+    assert is_download_candidate("https://example.test/page", label="Download PDF") is True
+    assert is_download_candidate("https://example.test/page?file=report.pdf") is True
