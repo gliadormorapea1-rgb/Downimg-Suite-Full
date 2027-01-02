@@ -66,7 +66,9 @@ jobs:
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Missing build output: $file" }
             $item = Get-Item $file
-            if ($item.Length -lt 1MB) { throw "Build output is unexpectedly small: $file ($($item.Length) bytes)" }
+            if ($file -ne "dist/DownimgSuite/version.json" -and $item.Length -lt 1MB) {
+              throw "Build output is unexpectedly small: $file ($($item.Length) bytes)"
+            }
             Write-Host "$($item.FullName) - $($item.Length) bytes"
           }
 
