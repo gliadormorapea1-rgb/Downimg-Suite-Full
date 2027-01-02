@@ -107,7 +107,8 @@ class CrawlWorker(QObject):
                             url,self.kinds,self.max_pages,self.depth,self.sitemap,
                             progress=lambda p,n,u:self.progress.emit(p,n),
                             render_js=self.render_js,scroll_steps=self.scroll_steps,
-                            on_discovered=on_discovered
+                            on_discovered=on_discovered,
+                            should_stop=lambda: self.stop_requested
                         )
                         for item in items: discovered.setdefault(item["url"],item)
                         self.log.emit(f"تم حصر {len(items)} رابطًا في الموقع.")
