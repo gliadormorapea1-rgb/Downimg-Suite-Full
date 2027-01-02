@@ -99,6 +99,9 @@ class CrawlWorker(QObject):
                 self.log.emit(f"نتيجة اختيار PDF: {done}/{len(download_urls)} مكتمل.")
             else:
                 discovered={}
+                # MIME metadata is transient discovery context: keep it beside the
+                # in-memory queue because the persistent job schema stores URL/kind/page.
+                discovered_content_types={}
                 download_queue=Queue()
                 def consume_downloads(worker_index):
                     while True:
@@ -112,7 +115,9 @@ class CrawlWorker(QObject):
                             if self.stop_requested:
                                 continue
                             job=self.store.next_job([item["url"]])
-                            if job: self._download_one(job)
+                            if job:
+                                job["content_type"]=discovered_content_types.get(item["url"],"")
+                                self._download_one(job)
                         except Exception as exc:
                             self.log.emit(f"تعذر تجهيز مهمة التنزيل {item.get('url','')}: {exc}")
                         finally:
@@ -125,6 +130,8 @@ class CrawlWorker(QObject):
                 for consumer in consumers: consumer.start()
                 def on_discovered(item):
                     discovered.setdefault(item["url"],item)
+                    if item.get("content_type"):
+                        discovered_content_types[item["url"]]=item["content_type"]
                     if item["kind"]!="pdf" and not self.stop_requested:
                         download_queue.put(item)
                         self.log.emit(f"اكتشاف {item['kind']} — بدأ إدراجه للتنزيل: {item['url']}")
