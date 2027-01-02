@@ -47,7 +47,12 @@ echo [5/6] Bundling Chromium...
 xcopy "%PLAYWRIGHT_BROWSERS_PATH%" "dist\DownimgSuite\playwright-browsers\" /E /I /H /Y >nul
 if errorlevel 1 goto :error
 
-echo [6/6] Building installer...
+echo [6/7] Building standalone updater...
+"%PY%" -m PyInstaller --noconfirm --clean --onefile --windowed --name DownimgUpdater --distpath dist\updater updater.py
+if errorlevel 1 goto :error
+
+echo [7/7] Writing app version and building installer...
+echo {"version":"1.2.2"} > "dist\DownimgSuite\version.json"
 set "ISCC="
 if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
@@ -59,6 +64,7 @@ echo.
 echo [SUCCESS] Unified application and installer built.
 echo Application: dist\DownimgSuite\DownimgSuite.exe
 echo Installer:   dist\installer\DownimgSuite-Setup.exe
+echo Updater:     dist\updater\DownimgUpdater.exe
 exit /b 0
 
 :error
