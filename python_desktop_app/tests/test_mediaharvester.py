@@ -19,6 +19,31 @@ def test_video_page_host_detection():
     assert is_video_page("https://vimeo.com/123")
     assert not is_video_page("https://example.test/video")
 
+def test_network_response_media_detection_without_file_extension():
+    from mediaharvester.scanner import _kind_from_network_response
+
+    assert _kind_from_network_response(
+        "https://cdn.example.test/stream?id=123",
+        {"content-type": "video/mp4"},
+    ) == "video"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/master?token=x",
+        {"content-type": "application/vnd.apple.mpegurl"},
+    ) == "video"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/manifest",
+        {"content-type": "application/dash+xml"},
+    ) == "video"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/chunk",
+        {"content-type": "video/mp2t"},
+    ) is None
+
+
+def test_manifest_urls_are_recognized_as_video_sources():
+    assert is_video_page("https://cdn.example.test/live/master.m3u8?token=abc")
+    assert is_video_page("https://cdn.example.test/live/manifest.mpd")
+
 def test_extract_lazy_srcset_css_and_links():
     html = """<html><head><style>.hero{background:url('/img/bg.png')}</style></head>
     <body><img data-src='/img/a.jpg' srcset='/img/s.jpg 300w, /img/l.jpg 1200w'>
