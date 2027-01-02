@@ -1,5 +1,5 @@
 #define AppName "Downimg Suite"
-#define AppVersion "1.2.0"
+#define AppVersion "1.2.1"
 #define AppPublisher "Downimg Suite"
 
 [Setup]
@@ -8,6 +8,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\Downimg Suite
+UsePreviousAppDir=yes
 DefaultGroupName={#AppName}
 OutputDir=..\dist\installer
 OutputBaseFilename=DownimgSuite-Setup
@@ -17,6 +18,9 @@ WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
+CloseApplications=yes
+RestartApplications=no
+SetupLogging=yes
 UninstallDisplayIcon={app}\DownimgSuite.exe
 
 [Languages]
@@ -26,10 +30,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\DownimgSuite\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Reuse the existing installation directory. User downloads/configuration are kept outside {app}.
+; The same AppId makes this an upgrade of the existing Downimg Suite installation.
+Source: "..\dist\DownimgSuite\\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\\Downimg Suite"; Filename: "{app}\\DownimgSuite.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\\Downimg Suite"; Filename: "{app}\\DownimgSuite.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+; Existing app data and downloads are not removed during an upgrade.
 ; One launcher opens both tools as tabs. No background service or auto-start.
