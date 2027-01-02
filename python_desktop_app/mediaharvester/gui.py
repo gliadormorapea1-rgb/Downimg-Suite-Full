@@ -41,15 +41,15 @@ def parse_input_urls(text: str) -> tuple[list[str], list[str]]:
 
 class MainWindow(QMainWindow):
     def __init__(self):
-        super().__init__(); self.setWindowTitle("MediaHarvester — Images, PDFs & Videos"); self.resize(1120,800)
+        super().__init__(); self.setWindowTitle("MediaHarvester — Images, PDFs, Videos & Audio"); self.resize(1120,800)
         self.output=Path.home()/"Downloads"/"MediaHarvester"; self.index_source_root=self.output; self.thread=None; self.worker=None
         self.pdf_candidates=[]; self.pdf_download_mode=False
         tabs=QTabWidget(); self.setCentralWidget(tabs); home=QWidget(); v=QVBoxLayout(home)
         v.addWidget(QLabel("أضف عدة مواقع — رابط واحد في كل سطر"))
         self.urls=QTextEdit(); self.urls.setPlaceholderText("https://example.com\nhttps://another-site.com"); self.urls.setMaximumHeight(110); v.addWidget(self.urls)
         group=QGroupBox("أنواع الملفات"); row=QHBoxLayout(group)
-        self.images=QCheckBox("Images"); self.pdfs=QCheckBox("PDFs"); self.videos=QCheckBox("Videos"); self.images.setChecked(True)
-        for box in (self.images,self.pdfs,self.videos): row.addWidget(box)
+        self.images=QCheckBox("Images"); self.pdfs=QCheckBox("PDFs"); self.videos=QCheckBox("Videos"); self.audio=QCheckBox("Audio"); self.images.setChecked(True)
+        for box in (self.images,self.pdfs,self.videos,self.audio): row.addWidget(box)
         v.addWidget(group)
         opts=QHBoxLayout(); self.pages=QSpinBox(); self.pages.setRange(1,5000); self.pages.setValue(100)
         self.depth=QSpinBox(); self.depth.setRange(0,10); self.depth.setValue(2)
@@ -122,7 +122,7 @@ class MainWindow(QMainWindow):
         if path: self.output=Path(path); self.folder.setText(path); self.refresh_library()
     def start_job(self):
         urls, invalid = parse_input_urls(self.urls.toPlainText())
-        kinds={k for box,k in ((self.images,"image"),(self.pdfs,"pdf"),(self.videos,"video")) if box.isChecked()}
+        kinds={k for box,k in ((self.images,"image"),(self.pdfs,"pdf"),(self.videos,"video"),(self.audio,"audio")) if box.isChecked()}
         if not urls or invalid or not kinds:
             details = ("روابط غير صحيحة: "+", ".join(invalid[:3])) if invalid else "أدخل رابطًا واحدًا على الأقل واختر نوع ملفات."
             QMessageBox.warning(self,"تنبيه",details); return
