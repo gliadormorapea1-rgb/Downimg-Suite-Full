@@ -15,6 +15,7 @@ class Store:
                 error TEXT, output TEXT, sha256 TEXT, bytes INTEGER DEFAULT 0,
                 created REAL NOT NULL, updated REAL NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs(status, id)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_kind_hash_status ON jobs(kind, sha256, status)")
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
 
@@ -116,6 +117,31 @@ class Store:
         with self.connect() as db:
             db.execute("UPDATE jobs SET status='done',output=?,sha256=?,bytes=?,error=NULL,updated=? WHERE id=?",
                        (str(path), digest, size, time.time(), job_id))
+
+    def finish_deduplicated(self, job_id, path, digest, size):
+        """Atomically reuse an existing completed file with the same kind and SHA-256."""
+        new_path = Path(path)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT kind FROM jobs WHERE id=?", (job_id,)).fetchone()
+            final_path = new_path
+            if current:
+                existing = db.execute(
+                    """SELECT output FROM jobs
+                       WHERE kind=? AND sha256=? AND status='done' AND id<>?
+                       ORDER BY id LIMIT 1""",
+                    (current["kind"], digest, job_id),
+                ).fetchone()
+                if existing and existing["output"]:
+                    candidate = Path(existing["output"])
+                    if candidate.is_file():
+                        final_path = candidate
+            db.execute(
+                "UPDATE jobs SET status='done',output=?,sha256=?,bytes=?,error=NULL,updated=? WHERE id=?",
+                (str(final_path), digest, size, time.time(), job_id),
+            )
+            db.commit()
+        return final_path
 
     def fail(self, job_id, error):
         with self.connect() as db:
