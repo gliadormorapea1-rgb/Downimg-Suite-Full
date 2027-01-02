@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 from queue import Queue
 from threading import Thread
 from PySide6.QtCore import QObject, Signal
-from .scanner import scan_site, is_video_page
+from .scanner import scan_site, is_video_page, is_stream_manifest
 from .hybrid_extractors import ensure_rules_file
 from .db import Store
 from .downloader import download_file, download_video_page, ImageQualityFilterError
@@ -30,7 +30,7 @@ class CrawlWorker(QObject):
     def _download_one(self,job):
         name=job["url"].rsplit("/",1)[-1] or job["url"]
         try:
-            if job["kind"]=="video" and is_video_page(job["url"]):
+            if job["kind"]=="video" and (is_video_page(job["url"]) or is_stream_manifest(job["url"],job.get("content_type",""))):
                 def hook(data):
                     if data.get("status")=="downloading":
                         done=int(data.get("downloaded_bytes") or 0)
