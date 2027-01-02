@@ -1,7 +1,7 @@
 from __future__ import annotations
 from collections import deque
 from urllib.parse import urljoin, urlparse, urldefrag, unquote, parse_qsl
-import ipaddress, re, socket, xml.etree.ElementTree as ET
+import ipaddress, json, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
 from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls
@@ -262,6 +262,37 @@ def _remember_network_media(queue, seen, url, kind, content_type="", limit=3000)
     return True
 
 
+PLAY_CONTROL_LABELS = {"play", "play video", "watch video", "تشغيل", "تشغيل الفيديو"}
+
+
+def _play_control_script(limit=3):
+    """Build a conservative script that activates only visible, exact play controls."""
+    allowed = json.dumps(sorted(PLAY_CONTROL_LABELS), ensure_ascii=False)
+    return f"""() => {{
+      const allowed=new Set({allowed});
+      const nodes=[...document.querySelectorAll('button,[role=button]')].filter(e=>{{
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+        const labels=[e.getAttribute('aria-label'),e.title,e.innerText]
+          .filter(Boolean).map(x=>x.replace(/\\s+/g,' ').trim().toLowerCase());
+        return !e.disabled && r.width>0 && r.height>0 &&
+          s.display!=='none' && s.visibility!=='hidden' && labels.some(x=>allowed.has(x));
+      }}).slice(0,{int(limit)});
+      for(const e of nodes)e.click();
+      return nodes.length;
+    }}"""
+
+
+def _frame_media_script():
+    return """() => {
+      const m=new Set();
+      const add=v=>{if(!v||typeof v!=='string'||/^(data:|blob:|javascript:)/i.test(v))return;try{m.add(new URL(v,location.href).href)}catch(e){}};
+      for(const e of document.querySelectorAll('video,source,iframe,embed,object')) {
+        for(const a of ['src','data','poster','data-src','data-url'])add(e.getAttribute(a));
+      }
+      for(const e of performance.getEntriesByType('resource'))add(e.name);
+      return [...m];
+    }"""
+
 def _browser_extract(page,url,scroll_steps):
     page.goto(url,wait_until="domcontentloaded",timeout=30000)
     try: page.wait_for_load_state("networkidle",timeout=5000)
@@ -302,42 +333,32 @@ def _browser_extract(page,url,scroll_steps):
           return {media:[...m],links:[...l]};
         }""")
         media.extend(data["media"]); links.extend(data["links"])
-        # Inspect same-origin and cross-origin iframe documents through Playwright's
-        # frame API; DOM queries in the top document cannot see iframe contents.
+        # Activate only exact, visible play controls in child frames as well as
+        # the main document. Never click generic overlays, ads, or consent buttons.
+        activated = 0
+        try:
+            activated += page.evaluate(_play_control_script(3))
+        except Exception:
+            pass
         for frame in page.frames:
             if frame == page.main_frame:
                 continue
             try:
-                frame_data=frame.evaluate("""() => {
-                  const m=new Set(),l=new Set();
-                  const add=v=>{if(!v||typeof v!=='string'||/^(data:|blob:|javascript:)/i.test(v))return;try{m.add(new URL(v,location.href).href)}catch(e){}};
-                  for(const e of document.querySelectorAll('video,source,iframe,embed,object')) {
-                    for(const a of ['src','data','poster','data-src','data-url'])add(e.getAttribute(a));
-                  }
-                  for(const e of performance.getEntriesByType('resource'))add(e.name);
-                  return [...m];
-                }""")
-                media.extend(frame_data or [])
+                activated += frame.evaluate(_play_control_script(2))
             except Exception:
                 # Detached, blocked, or navigating frames are normal on complex sites.
                 pass
-        # Activate only controls clearly labelled as play; do not click arbitrary
-        # page buttons or attempt to defeat access controls.
-        try:
-            activated=page.evaluate("""() => {
-              const rx=/^(play|play video|watch video|تشغيل|تشغيل الفيديو)$/i;
-              const nodes=[...document.querySelectorAll('button,[role=button]')].filter(e=>{
-                const r=e.getBoundingClientRect(),s=getComputedStyle(e);
-                const label=[e.getAttribute('aria-label'),e.title,e.innerText].filter(Boolean).join(' ').trim();
-                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test(label);
-              }).slice(0,3);
-              for(const e of nodes)e.click();
-              return nodes.length;
-            }""")
-            if activated:
-                page.wait_for_timeout(1200)
-        except Exception:
-            pass
+        if activated:
+            page.wait_for_timeout(1200)
+        # Re-read child frames after activation: players often create their
+        # <video> element or request the manifest only after the play click.
+        for frame in page.frames:
+            if frame == page.main_frame:
+                continue
+            try:
+                media.extend(frame.evaluate(_frame_media_script()) or [])
+            except Exception:
+                pass
         old=page.evaluate("document.documentElement.scrollHeight")
         page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
         page.wait_for_timeout(700)
