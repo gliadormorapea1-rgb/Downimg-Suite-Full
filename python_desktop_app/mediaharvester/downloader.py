@@ -15,20 +15,39 @@ def _check_image_quality(path: Path, min_width: int, min_height: int, min_file_s
     size = path.stat().st_size
     if size < min_file_size_bytes:
         raise ImageQualityFilterError(f"الحجم {size} بايت أقل من الحد الأدنى {min_file_size_bytes} بايت")
-    if min_width <= 0 and min_height <= 0:
-        return
-    # SVG is vector-based; pixel dimensions do not apply to it.
+
+    # Accept SVG only when the document actually begins with an SVG root,
+    # not merely because an HTML page embeds an inline <svg> element.
     with path.open("rb") as stream:
-        head = stream.read(1024).lower()
-    if b"<svg" in head:
+        head = stream.read(4096).lower()
+    svg_head = head.lstrip(b"\\xef\\xbb\\xbf \\t\\r\\n")
+    if svg_head.startswith(b"<?xml"):
+        declaration_end = svg_head.find(b"?>")
+        if declaration_end >= 0:
+            svg_head = svg_head[declaration_end + 2:].lstrip()
+    while svg_head.startswith(b"<!--"):
+        comment_end = svg_head.find(b"-->")
+        if comment_end < 0:
+            break
+        svg_head = svg_head[comment_end + 3:].lstrip()
+    if svg_head.startswith((b"<svg", b"<!doctype svg")):
         return
+
     try:
         with Image.open(path) as image:
             width, height = image.size
-    except (UnidentifiedImageError, OSError) as exc:
-        raise ImageQualityFilterError(f"تعذر التحقق من أبعاد الصورة: {exc}") from exc
-    if width < min_width or height < min_height:
+            image.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise ImageQualityFilterError(f"تعذر التحقق من سلامة الصورة وأبعادها: {exc}") from exc
+    if (min_width > 0 and width < min_width) or (min_height > 0 and height < min_height):
         raise ImageQualityFilterError(f"أبعاد الصورة {width}x{height} أقل من المطلوب {min_width}x{min_height}")
+
+
+def _check_pdf_content(path: Path):
+    with Path(path).open("rb") as stream:
+        header = stream.read(1024)
+    if b"%PDF-" not in header:
+        raise ValueError("المحتوى الذي أعاده الخادم ليس ملف PDF صالحًا")
 
 
 FOLDERS = {"image": "Images", "pdf": "PDFs", "video": "Videos"}
@@ -214,6 +233,12 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                     try:
                         _check_image_quality(temp, int(min_width), int(min_height), int(min_file_size_bytes))
                     except ImageQualityFilterError:
+                        temp.unlink(missing_ok=True)
+                        raise
+                elif kind == "pdf":
+                    try:
+                        _check_pdf_content(temp)
+                    except ValueError:
                         temp.unlink(missing_ok=True)
                         raise
 
