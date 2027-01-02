@@ -320,7 +320,7 @@ def test_scanner_does_not_mistake_a_login_redirect_for_a_direct_image(monkeypatc
         if url == "https://example.org/start":
             return FakeResponse(
                 url, {"Content-Type": "text/html"},
-                b'<a href="https://cdn.example.net/photo.jpg">Photo</a>',
+                b'<a href="https://cdn.example.net/get?id=7">Download photo</a>',
             )
         return FakeResponse(
             "https://accounts.example.net/sign-in",
