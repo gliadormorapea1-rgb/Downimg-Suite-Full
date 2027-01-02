@@ -54,6 +54,8 @@ class MainWindow(QMainWindow):
         opts=QHBoxLayout(); self.pages=QSpinBox(); self.pages.setRange(1,5000); self.pages.setValue(100)
         self.depth=QSpinBox(); self.depth.setRange(0,10); self.depth.setValue(2)
         self.scrolls=QSpinBox(); self.scrolls.setRange(1,30); self.scrolls.setValue(8)
+        self.download_workers=QSpinBox(); self.download_workers.setRange(1,8); self.download_workers.setValue(3)
+        self.download_workers.setToolTip("عدد الملفات التي يتم تنزيلها بالتوازي (1 إلى 8)")
         self.min_width=QSpinBox(); self.min_width.setRange(0,10000); self.min_width.setValue(0)
         self.min_height=QSpinBox(); self.min_height.setRange(0,10000); self.min_height.setValue(0)
         self.min_size=QSpinBox(); self.min_size.setRange(0,100000); self.min_size.setValue(0)
@@ -64,6 +66,7 @@ class MainWindow(QMainWindow):
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
         self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
         for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),
+                             ("تنزيلات متوازية",self.download_workers),
                              ("أقل عرض للصورة px",self.min_width),("أقل ارتفاع للصورة px",self.min_height),
                              ("أقل حجم للصورة",self.min_size),("",self.sitemap),("",self.js)):
             if label: opts.addWidget(QLabel(label))
@@ -126,7 +129,8 @@ class MainWindow(QMainWindow):
         self.start_worker(CrawlWorker(urls,kinds,self.output,self.pages.value(),self.depth.value(),
             self.sitemap.isChecked(),self.js.isChecked(),self.scrolls.value(),
             min_width=self.min_width.value(),min_height=self.min_height.value(),
-            min_file_size_bytes=self.min_size.value()*1024),False)
+            min_file_size_bytes=self.min_size.value()*1024,
+            download_workers=self.download_workers.value()),False)
     def start_worker(self,worker,pdf_mode):
         self.pdf_download_mode=pdf_mode; self.start.setEnabled(False); self.pdf_download.setEnabled(False)
         self.stop.setEnabled(True); self.log.addItem("بدأت المهمة...")
@@ -170,7 +174,8 @@ class MainWindow(QMainWindow):
     def download_selected_pdfs(self):
         selected=self.selected_pdf_items()
         if not selected: return
-        self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected),True)
+        self.start_worker(CrawlWorker([],{"pdf"},self.output,selected_items=selected,
+            download_workers=self.download_workers.value()),True)
     def choose_index_source(self):
         path=QFileDialog.getExistingDirectory(self,"اختيار مجلد المكتبة القديمة",str(self.index_source_root))
         if path:
