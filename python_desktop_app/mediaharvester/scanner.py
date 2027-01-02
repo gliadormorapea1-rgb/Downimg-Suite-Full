@@ -49,7 +49,7 @@ def is_video_page(url):
 
 def classify_url(url):
     path = urlparse(url).path.lower()
-    suffix = next((e for e in IMAGE_EXTS | VIDEO_EXTS | {".pdf"} if path.endswith(e)), "")
+    suffix = next((e for e in IMAGE_EXTS | VIDEO_EXTS | AUDIO_EXTS | {".pdf"} if path.endswith(e)), "")
     if suffix in IMAGE_EXTS: return "image"
     if suffix == ".pdf": return "pdf"
     if suffix in VIDEO_EXTS: return "video"
