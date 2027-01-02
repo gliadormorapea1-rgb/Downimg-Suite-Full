@@ -64,7 +64,8 @@ class MainWindow(QMainWindow):
         self.min_height.setToolTip("0 = بدون حد أدنى للارتفاع")
         self.min_size.setToolTip("0 = تنزيل الصور مهما كان حجم الملف")
         self.sitemap=QCheckBox("فحص Sitemap"); self.sitemap.setChecked(False)
-        self.js=QCheckBox("JavaScript والتحميل الكسول"); self.js.setChecked(False)
+        self.js=QCheckBox("JavaScript واكتشاف الفيديوهات المضمنة"); self.js.setChecked(True)
+        self.js.setToolTip("يشغّل Chromium ويراقب طلبات الشبكة لاكتشاف الفيديوهات والمشغلات التي لا تعرض رابطًا مباشرًا في HTML.")
         for label,widget in (("حد الصفحات لكل موقع",self.pages),("عمق التصفح",self.depth),("تمريرات",self.scrolls),
                              ("تنزيلات متوازية",self.download_workers),
                              ("أقل عرض للصورة px",self.min_width),("أقل ارتفاع للصورة px",self.min_height),
