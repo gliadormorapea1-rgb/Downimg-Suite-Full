@@ -44,6 +44,22 @@ def test_manifest_urls_are_recognized_as_video_sources():
     assert is_video_page("https://cdn.example.test/live/master.m3u8?token=abc")
     assert is_video_page("https://cdn.example.test/live/manifest.mpd")
 
+def test_extensionless_stream_manifests_are_detected_from_mime_type():
+    from mediaharvester.scanner import is_stream_manifest
+
+    assert is_stream_manifest(
+        "https://cdn.example.test/manifest?token=secret",
+        "application/vnd.apple.mpegurl",
+    )
+    assert is_stream_manifest(
+        "https://cdn.example.test/live?id=42",
+        "application/dash+xml; charset=utf-8",
+    )
+    assert not is_stream_manifest(
+        "https://cdn.example.test/video?id=42",
+        "video/mp4",
+    )
+
 def test_extract_lazy_srcset_css_and_links():
     html = """<html><head><style>.hero{background:url('/img/bg.png')}</style></head>
     <body><img data-src='/img/a.jpg' srcset='/img/s.jpg 300w, /img/l.jpg 1200w'>
