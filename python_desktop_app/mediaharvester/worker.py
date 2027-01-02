@@ -48,8 +48,11 @@ class CrawlWorker(QObject):
                 )
             self.store.finish(job["id"],path,digest,size)
             if job["kind"]=="image":
-                register_image(path,self.output/"AI_Dataset",source_url=job["url"],
-                               source_page=job.get("page") or "",source_type="mediaharvester")
+                try:
+                    register_image(path,self.output/"AI_Dataset",source_url=job["url"],
+                                   source_page=job.get("page") or "",source_type="mediaharvester")
+                except Exception as exc:
+                    self.log.emit(f"اكتمل التنزيل لكن تعذرت فهرسة الصورة في AI Dataset: {path.name} — {exc}")
             self.download_progress.emit(size,size,path.name)
             self.log.emit(f"اكتمل: {path.name} ({size:,} bytes)")
         except ImageQualityFilterError as exc:
@@ -71,7 +74,11 @@ class CrawlWorker(QObject):
                 self.log.emit(f"تم تجهيز {len(pdfs)} ملف PDF اخترتها للتنزيل.")
                 def consume_selected_pdfs(worker_index):
                     while not self.stop_requested:
-                        job=self.store.next_job(download_urls)
+                        try:
+                            job=self.store.next_job(download_urls)
+                        except Exception as exc:
+                            self.log.emit(f"تعذر قراءة طابور ملفات PDF: {exc}")
+                            break
                         if not job: break
                         self._download_one(job)
                 pdf_workers=[
@@ -100,6 +107,8 @@ class CrawlWorker(QObject):
                                 continue
                             job=self.store.next_job([item["url"]])
                             if job: self._download_one(job)
+                        except Exception as exc:
+                            self.log.emit(f"تعذر تجهيز مهمة التنزيل {item.get('url','')}: {exc}")
                         finally:
                             download_queue.task_done()
                 consumers=[
