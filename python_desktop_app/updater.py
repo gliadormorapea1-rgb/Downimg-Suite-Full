@@ -57,14 +57,16 @@ def _close_application():
     time.sleep(1)
 
 
-def apply_patch(install_dir: Path, archive: Path, expected_from: str):
+def apply_patch(install_dir: Path, archive: Path, expected_from: str, expected_to: str | None = None):
     with zipfile.ZipFile(archive) as package:
         try:
             manifest = json.loads(package.read("patch.json"))
         except (KeyError, json.JSONDecodeError) as exc:
             raise ValueError("حزمة التحديث لا تحتوي على بيان صالح.") from exc
-        if manifest.get("from_version") != expected_from:
-            raise ValueError("هذه الحزمة لا تطابق إصدار البرنامج المثبت.")
+        if manifest.get("schema") != 1 or manifest.get("from_version") != expected_from:
+            raise ValueError("هذه الحزمة لا تطابق إصدار البرنامج المثبت أو إصدار البيان.")
+        if expected_to is not None and manifest.get("to_version") != expected_to:
+            raise ValueError("إصدار التحديث داخل الحزمة لا يطابق أحدث إصدار معلن.")
         files = manifest.get("files")
         deleted = manifest.get("deleted", [])
         if not isinstance(files, list) or not isinstance(deleted, list):
@@ -163,7 +165,7 @@ def main():
             archive = Path(temporary) / "update.zip"
             _request(asset["browser_download_url"], archive)
             _close_application()
-            apply_patch(install_dir, archive, current)
+            apply_patch(install_dir, archive, current, latest)
 
         messagebox.showinfo("Downimg Suite", f"تم تحديث البرنامج إلى الإصدار {latest}.")
         executable = install_dir / APP_PROCESS
