@@ -216,6 +216,26 @@ def _extract(html, base):
         if value: media.append(urljoin(base,value))
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
+def _kind_from_network_response(url, headers):
+    """Identify media returned by the browser even when its URL has no extension."""
+    kind = classify_url(url)
+    if kind:
+        return kind
+    content_type = str(headers.get("content-type", "")).split(";", 1)[0].strip().lower()
+    if content_type.startswith("image/"):
+        return "image"
+    if content_type.startswith("video/"):
+        return "video"
+    if content_type in {
+        "application/vnd.apple.mpegurl",
+        "application/x-mpegurl",
+        "audio/mpegurl",
+        "application/dash+xml",
+    }:
+        return "video"
+    return None
+
+
 def _browser_extract(page,url,scroll_steps):
     page.goto(url,wait_until="domcontentloaded",timeout=30000)
     try: page.wait_for_load_state("networkidle",timeout=5000)
@@ -290,6 +310,15 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     # unrestricted crawling, so its Disallow rules do not filter page URLs.
     if include_sitemap: queue.extend((u,0,start_url) for u in _sitemaps(start_url,session))
     browser=None; context=None; page=None
+    network_media=[]
+    def observe_response(response):
+        try:
+            media_kind=_kind_from_network_response(response.url,response.headers)
+            if media_kind and validate_public_url(response.url):
+                network_media.append((response.url,media_kind))
+        except Exception:
+            # A failed or opaque browser response must not stop the page scan.
+            pass
     def add_found(media_url,kind,page_url):
         if kind not in selected: return
         item={"url":media_url,"kind":kind,"page":page_url}
@@ -310,6 +339,9 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         try:
             from playwright.sync_api import sync_playwright
             browser=sync_playwright().start(); context=browser.chromium.launch(headless=True); page=context.new_page(user_agent=UA)
+            # Observe actual browser responses: many players request manifests or
+            # extensionless CDN URLs that are absent from the original HTML.
+            page.on("response", observe_response)
             def guard_request(route):
                 if validate_public_url(route.request.url):
                     route.continue_()
@@ -372,6 +404,13 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     dynamic_media,dynamic_links=_browser_extract(page,url,scroll_steps)
                     media.extend(dynamic_media); links.extend(dynamic_links)
                 except Exception: pass
+            # Drain response discoveries after the page has had time to execute.
+            if network_media:
+                pending_network=network_media[:]
+                network_media.clear()
+                for network_url,network_kind in pending_network:
+                    if network_kind in selected:
+                        add_found(network_url,network_kind,url)
             for raw in media:
                 absolute=urljoin(response.url,raw); kind=classify_url(absolute)
                 if "video" in selected and is_video_page(absolute): kind="video"
