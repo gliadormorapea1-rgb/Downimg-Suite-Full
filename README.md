@@ -41,7 +41,7 @@ python -m pytest -q tests
 build_windows.bat
 ```
 
-The Windows Actions workflow builds one `DownimgSuite.exe` containing both tools and the Inno Setup installer, then uploads the installer and portable app folder as a workflow artifact.
+The Windows Actions workflow builds one `DownimgSuite.exe` containing both tools and the Inno Setup installer, then uploads the installer and portable app folder as a workflow artifact. The installer reuses the previous Downimg Suite installation directory (same AppId), closes the running app before updating, and does not remove user downloads or settings stored outside the application directory. The Windows installer is self-contained: end users do not need to install Python or fetch the runtime dependencies separately; CI downloads build dependencies on the GitHub runner, not on the user's PC.
 
 ### MediaHarvester
 
