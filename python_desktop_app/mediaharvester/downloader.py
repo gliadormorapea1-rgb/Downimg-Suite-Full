@@ -60,7 +60,7 @@ def _check_video_content(path: Path, content_type: str = ""):
         raise ValueError("الخادم أعاد صفحة ويب بدل ملف الفيديو")
 
 
-FOLDERS = {"image": "Images", "pdf": "PDFs", "video": "Videos"}
+FOLDERS = {"image": "Images", "pdf": "PDFs", "video": "Videos", "audio": "Audio"}
 
 
 def safe_name(url, content_type=None):
