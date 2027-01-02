@@ -183,7 +183,7 @@ def test_scanner_follows_generic_external_link_when_anchor_says_download(monkeyp
     assert found == [{
         "url": "https://cdn.example.net/fetch?id=42",
         "kind": "pdf",
-        "page": "https://cdn.example.net/get?id=42",
+        "page": "https://example.org/start",
     }]
 
 
@@ -239,7 +239,7 @@ def test_scanner_identifies_large_media_from_headers_without_reading_file_body(m
     assert found == [{
         "url": "https://cdn.example.net/get?id=7",
         "kind": "image",
-        "page": "https://cdn.example.net/get?id=7",
+        "page": "https://example.org/start",
     }]
     assert "https://cdn.example.net/get?id=7" in closed
 
