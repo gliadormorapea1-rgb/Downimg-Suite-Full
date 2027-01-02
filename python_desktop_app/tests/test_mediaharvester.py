@@ -29,6 +29,14 @@ def test_audio_url_classification_and_network_mime_detection():
         "https://cdn.example.test/stream?id=audio",
         {"content-type": "audio/ogg; codecs=opus"},
     ) == "audio"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/live/playlist",
+        {"content-type": "audio/mpegurl"},
+    ) == "audio"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/live/playlist",
+        {"content-type": "application/vnd.apple.mpegurl"},
+    ) == "video"
     # Fragmented audio is not a standalone downloadable track.
     assert _kind_from_network_response(
         "https://cdn.example.test/chunk",
