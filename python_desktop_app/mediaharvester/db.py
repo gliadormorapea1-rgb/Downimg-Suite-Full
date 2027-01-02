@@ -85,11 +85,17 @@ class Store:
                 if not values:
                     db.commit()
                     return None
-                marks = ",".join("?" for _ in values)
-                row = db.execute(
-                    f"SELECT id FROM jobs WHERE status IN ('queued','retry') AND url IN ({marks}) ORDER BY id LIMIT 1",
-                    values,
-                ).fetchone()
+                row = None
+                # Stay below SQLite's conservative 999-variable limit on older builds.
+                for start in range(0, len(values), 900):
+                    part = values[start:start + 900]
+                    marks = ",".join("?" for _ in part)
+                    row = db.execute(
+                        f"SELECT id FROM jobs WHERE status IN ('queued','retry') AND url IN ({marks}) ORDER BY id LIMIT 1",
+                        part,
+                    ).fetchone()
+                    if row:
+                        break
             else:
                 row = db.execute(
                     "SELECT id FROM jobs WHERE status IN ('queued','retry') ORDER BY id LIMIT 1"
