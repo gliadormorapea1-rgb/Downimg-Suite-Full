@@ -128,6 +128,28 @@ def _sitemaps(root, session, limit=1500):
                 elif urlparse(loc).netloc.lower()==p.netloc.lower(): pages.append(loc)
     return pages[:limit]
 
+def _link_labels(html, base):
+    """Map extracted links to visible/accessibility labels for download detection."""
+    soup = BeautifulSoup(html, "html.parser")
+    labels = {}
+    for element in soup.find_all(["a", "form", "button"]):
+        attrs = ("href", "action", "formaction", "data-href", "data-download-url")
+        label = " ".join(filter(None, (
+            element.get_text(" ", strip=True),
+            element.get("aria-label"),
+            element.get("title"),
+            element.get("download"),
+        )))
+        if not label:
+            continue
+        for attr in attrs:
+            value = element.get(attr)
+            if value:
+                target = urldefrag(urljoin(base, str(value).strip()))[0]
+                labels[target] = (labels.get(target, "") + " " + label).strip()
+    return labels
+
+
 def _extract(html, base):
     soup=BeautifulSoup(html,"html.parser"); media=[]; links=[]
     image_attrs=("data-full","data-original","data-zoom-image","data-hi-res-src",
@@ -311,6 +333,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             ctype=response.headers.get("Content-Type","").lower()
             if "html" not in ctype and not response.text.lstrip().startswith("<"): continue
             media,links=_extract(response.text,response.url)
+            link_labels=_link_labels(response.text,response.url)
             rule_media,rule_links=extract_rule_urls(response.text,response.url,classify_url)
             links.extend(rule_links)
             if page:
@@ -332,7 +355,10 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     add_found(absolute,kind,url)
                 elif "video" in selected and is_video_page(absolute):
                     add_found(absolute,"video",url)
-                elif depth<max_depth and absolute not in visited and (urlparse(absolute).netloc.lower()==root.netloc.lower() or is_download_candidate(absolute)):
+                elif depth<max_depth and absolute not in visited and (
+                    urlparse(absolute).netloc.lower()==root.netloc.lower()
+                    or is_download_candidate(absolute,link_labels.get(absolute,""))
+                ):
                     queue.append((absolute,depth+1))
             if progress: progress(len(visited),len(found),url)
     finally:
