@@ -198,6 +198,23 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
     assert worker.store.counts().get("done") == 1
 
 
+
+def test_video_request_headers_include_only_valid_source_referer(monkeypatch):
+    from mediaharvester import downloader as downloader_module
+
+    monkeypatch.setattr(
+        downloader_module, "validate_public_url",
+        lambda url: url == "https://example.test/watch"
+    )
+    headers = downloader_module._video_request_headers("https://example.test/watch")
+    assert headers["Referer"] == "https://example.test/watch"
+    assert headers["User-Agent"] == downloader_module.UA
+
+    unsafe = downloader_module._video_request_headers("http://127.0.0.1/private")
+    assert "Referer" not in unsafe
+    assert unsafe["User-Agent"] == downloader_module.UA
+
+
 def test_mediaharvester_blocks_private_redirect_before_following(monkeypatch, tmp_path: Path):
     from mediaharvester import downloader as downloader_module
 
