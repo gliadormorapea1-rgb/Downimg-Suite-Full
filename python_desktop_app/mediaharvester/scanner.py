@@ -236,10 +236,14 @@ def _extract(html, base):
 
 def _kind_from_network_response(url, headers):
     """Identify media returned by the browser even when its URL has no extension."""
+    content_type = str(headers.get("content-type", "")).split(";", 1)[0].strip().lower()
+    # A .m3u8 URL is ambiguous: an explicit audio playlist MIME must win
+    # over the generic extension-based video classification.
+    if content_type in {"audio/mpegurl", "audio/x-mpegurl"}:
+        return "audio"
     kind = classify_url(url)
     if kind:
         return kind
-    content_type = str(headers.get("content-type", "")).split(";", 1)[0].strip().lower()
     if content_type.startswith("image/"):
         return "image"
     if content_type.startswith("video/"):
