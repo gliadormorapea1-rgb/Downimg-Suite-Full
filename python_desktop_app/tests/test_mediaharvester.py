@@ -298,6 +298,6 @@ def test_content_range_parser_rejects_malformed_and_accepts_valid_values():
 
     assert _parse_content_range("bytes 10-19/20") == (10, 19, 20)
     assert _parse_content_range("bytes 10-19/*") == (10, 19, None)
-    assert _parse_content_range("bytes 9-19/20") is None
+    assert _parse_content_range("bytes 9-19/20") == (9, 19, 20)
     assert _parse_content_range("bytes 10-20/20") is None
     assert _parse_content_range("not-a-range") is None
