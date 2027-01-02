@@ -181,3 +181,122 @@ def test_mediaharvester_scanner_blocks_private_redirects(monkeypatch):
         )
 
     assert calls == ["https://example.org/page"]
+
+
+def test_partial_download_paths_are_isolated_by_full_source_url(tmp_path: Path):
+    from mediaharvester.downloader import _partial_path, safe_name
+
+    first = "https://cdn.example.test/files/photo.jpg?token=first"
+    second = "https://cdn.example.test/other/photo.jpg?token=second"
+    target = tmp_path / safe_name(first)
+    assert safe_name(first) == safe_name(second)
+    assert _partial_path(target, first) != _partial_path(target, second)
+
+
+def test_resumable_download_appends_only_matching_content_range(monkeypatch, tmp_path: Path):
+    from mediaharvester import downloader as downloader_module
+
+    url = "https://cdn.example.test/files/archive.bin"
+    target = tmp_path / "PDFs" / "archive.bin"
+    partial = downloader_module._partial_path(target, url)
+    partial.parent.mkdir(parents=True)
+    partial.write_bytes(b"abc")
+    calls = []
+
+    class FakeResponse:
+        status_code = 206
+        headers = {"Content-Range": "bytes 3-5/6", "Content-Length": "3",
+                   "Content-Type": "application/octet-stream"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def close(self):
+            pass
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, _chunk_size):
+            yield b"def"
+
+    def fake_get(request_url, **kwargs):
+        calls.append((request_url, dict(kwargs["headers"])))
+        return FakeResponse()
+
+    monkeypatch.setattr(downloader_module, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(downloader_module.requests, "get", fake_get)
+    path, _digest, size = downloader_module.download_file(
+        url, "pdf", tmp_path, retries=1
+    )
+
+    assert calls[0][1]["Range"] == "bytes=3-"
+    assert path.read_bytes() == b"abcdef"
+    assert size == 6
+
+
+def test_mismatched_content_range_discards_partial_and_restarts(monkeypatch, tmp_path: Path):
+    from mediaharvester import downloader as downloader_module
+
+    url = "https://cdn.example.test/files/archive.bin"
+    target = tmp_path / "PDFs" / "archive.bin"
+    partial = downloader_module._partial_path(target, url)
+    partial.parent.mkdir(parents=True)
+    partial.write_bytes(b"old")
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status, headers, body):
+            self.status_code = status
+            self.headers = headers
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def close(self):
+            pass
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def iter_content(self, _chunk_size):
+            yield self.body
+
+    def fake_get(request_url, **kwargs):
+        calls.append(dict(kwargs["headers"]))
+        if len(calls) == 1:
+            return FakeResponse(
+                206, {"Content-Range": "bytes 2-5/6", "Content-Length": "4"}, b"cdef"
+            )
+        return FakeResponse(
+            200, {"Content-Length": "6", "Content-Type": "application/octet-stream"}, b"abcdef"
+        )
+
+    monkeypatch.setattr(downloader_module, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(downloader_module.requests, "get", fake_get)
+    path, _digest, size = downloader_module.download_file(
+        url, "pdf", tmp_path, retries=1
+    )
+
+    assert calls[0]["Range"] == "bytes=3-"
+    assert "Range" not in calls[1]
+    assert path.read_bytes() == b"abcdef"
+    assert size == 6
+
+
+def test_content_range_parser_rejects_malformed_and_accepts_valid_values():
+    from mediaharvester.downloader import _parse_content_range
+
+    assert _parse_content_range("bytes 10-19/20") == (10, 19, 20)
+    assert _parse_content_range("bytes 10-19/*") == (10, 19, None)
+    assert _parse_content_range("bytes 9-19/20") is None
+    assert _parse_content_range("bytes 10-20/20") is None
+    assert _parse_content_range("not-a-range") is None
