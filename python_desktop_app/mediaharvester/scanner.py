@@ -1,6 +1,6 @@
 from __future__ import annotations
 from collections import deque
-from urllib.parse import urljoin, urlparse, urldefrag
+from urllib.parse import urljoin, urlparse, urldefrag, unquote, parse_qsl
 import ipaddress, re, socket, xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
@@ -11,13 +11,31 @@ IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",
 VIDEO_EXTS = {".mp4",".webm",".mov",".m4v",".mkv",".avi",".mpeg",".mpg",".m3u8",".mpd"}
 VIDEO_HOSTS = ("youtube.com","youtu.be","vimeo.com","dailymotion.com","twitch.tv")
 
-DOWNLOAD_HINTS = ("download", "attachment", "export", "getfile", "get-file", "redirect", "file", "تحميل", "تنزيل")
+DOWNLOAD_PATH_TOKENS = {
+    "download", "downloads", "attachment", "attachments", "export",
+    "getfile", "get-file", "file", "files", "media", "document",
+    "documents", "تحميل", "تنزيل",
+}
+DOWNLOAD_QUERY_KEYS = {"download", "file", "filename", "attachment", "media", "document", "url", "redirect"}
 
 def is_download_candidate(url, label=""):
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    value = (host + " " + parsed.path + "?" + parsed.query + " " + str(label)).lower()
-    return bool(classify_url(url)) or any(token in value for token in DOWNLOAD_HINTS)
+    if classify_url(url):
+        return True
+    host_labels = set((parsed.hostname or "").lower().split("."))
+    path_segments = {
+        unquote(segment).strip().lower()
+        for segment in parsed.path.split("/")
+        if segment
+    }
+    query_keys = {key.lower() for key, _value in parse_qsl(parsed.query, keep_blank_values=True)}
+    label_words = set(re.findall(r"[\\w\\u0600-\\u06ff-]+", str(label).lower()))
+    return bool(
+        host_labels.intersection({"download", "downloads", "files"})
+        or path_segments.intersection(DOWNLOAD_PATH_TOKENS)
+        or query_keys.intersection(DOWNLOAD_QUERY_KEYS)
+        or label_words.intersection(DOWNLOAD_PATH_TOKENS)
+    )
 
 
 def is_video_page(url):
