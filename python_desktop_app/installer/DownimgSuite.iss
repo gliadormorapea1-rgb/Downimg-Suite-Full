@@ -1,5 +1,5 @@
 #define AppName "Downimg Suite"
-#define AppVersion "1.2.1"
+#define AppVersion "1.2.2"
 #define AppPublisher "Downimg Suite"
 
 [Setup]
@@ -33,9 +33,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; Reuse the existing installation directory. User downloads/configuration are kept outside {app}.
 ; The same AppId makes this an upgrade of the existing Downimg Suite installation.
 Source: "..\dist\DownimgSuite\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\updater\DownimgUpdater.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"
+Name: "{group}\Check for Downimg Suite updates"; Filename: "{app}\DownimgUpdater.exe"; Parameters: """{app}"""; WorkingDir: "{app}"
 Name: "{autodesktop}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 ; Existing app data and downloads are not removed during an upgrade.
