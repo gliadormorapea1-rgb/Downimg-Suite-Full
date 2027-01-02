@@ -75,7 +75,7 @@ class MainWindow(QMainWindow):
         folder=QHBoxLayout(); self.folder=QLabel(str(self.output)); choose=QPushButton("اختيار مجلد"); choose.clicked.connect(self.choose_folder)
         folder.addWidget(self.folder,1); folder.addWidget(choose); v.addLayout(folder)
         buttons=QHBoxLayout(); self.start=QPushButton("ابدأ الفحص والتنزيل المباشر"); self.start.clicked.connect(self.start_job)
-        self.stop=QPushButton("إيقاف بعد الملف الحالي"); self.stop.setEnabled(False); self.stop.clicked.connect(self.stop_job)
+        self.stop=QPushButton("إيقاف بدء تنزيلات جديدة"); self.stop.setEnabled(False); self.stop.clicked.connect(self.stop_job)
         refresh=QPushButton("تحديث المكتبة"); refresh.clicked.connect(self.refresh_library)
         for b in (self.start,self.stop,refresh): buttons.addWidget(b)
         v.addLayout(buttons)
@@ -243,7 +243,7 @@ class MainWindow(QMainWindow):
         else:
             self.download_bar.setRange(0,0); self.download_label.setText(f"تنزيل: {name} — {done/1048576:.1f} MB (الحجم غير معروف)")
     def stop_job(self):
-        if self.worker: self.worker.stop(); self.stop.setEnabled(False); self.log.addItem("سيتم الإيقاف بعد الملف الجاري.")
+        if self.worker: self.worker.stop(); self.stop.setEnabled(False); self.log.addItem("سيتم إيقاف الزحف وعدم بدء تنزيلات جديدة، مع ترك الملفات الجاري تنزيلها حتى تنتهي.")
     def finish_job(self):
         self.start.setEnabled(True); self.stop.setEnabled(False); self.download_bar.setRange(0,100)
         self.download_label.setText("انتهت المهمة"); self.refresh_library()
