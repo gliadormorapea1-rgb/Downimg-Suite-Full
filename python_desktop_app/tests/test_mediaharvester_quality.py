@@ -137,3 +137,51 @@ def test_download_candidate_detection_avoids_profile_false_positive():
     assert is_download_candidate("https://downloads.example.net/get?id=42") is True
     assert is_download_candidate("https://example.test/page", label="Download PDF") is True
     assert is_download_candidate("https://example.test/page?file=report.pdf") is True
+
+
+def test_external_download_detection_uses_anchor_text_and_accessibility_labels():
+    from mediaharvester.scanner import _link_labels, is_download_candidate
+
+    url = "https://cdn.example.net/get?id=42"
+    html = '<a href="https://cdn.example.net/get?id=42" aria-label="Download PDF">Open</a>'
+    labels = _link_labels(html, "https://example.org/page")
+    assert labels[url]
+    assert is_download_candidate(url, labels[url])
+
+
+def test_scanner_follows_generic_external_link_when_anchor_says_download(monkeypatch):
+    from mediaharvester import scanner
+
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, url, headers, body):
+            self.url = url
+            self.headers = headers
+            self.text = body
+
+    def fake_get(_session, url, **_kwargs):
+        calls.append(url)
+        if url == "https://example.org/start":
+            return FakeResponse(
+                url, {"Content-Type": "text/html"},
+                '<a href="https://cdn.example.net/get?id=42">Download PDF</a>'
+            )
+        return FakeResponse(
+            "https://cdn.example.net/fetch?id=42",
+            {"Content-Type": "application/pdf"}, ""
+        )
+
+    monkeypatch.setattr(scanner, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(scanner, "_safe_get", fake_get)
+    found = scanner.scan_site(
+        "https://example.org/start", {"pdf"}, max_pages=3, max_depth=2,
+        include_sitemap=False, render_js=False,
+    )
+
+    assert calls == ["https://example.org/start", "https://cdn.example.net/get?id=42"]
+    assert found == [{
+        "url": "https://cdn.example.net/fetch?id=42",
+        "kind": "pdf",
+        "page": "https://cdn.example.net/get?id=42",
+    }]
