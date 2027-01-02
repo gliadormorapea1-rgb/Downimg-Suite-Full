@@ -36,7 +36,9 @@ class CrawlWorker(QObject):
                         done=int(data.get("downloaded_bytes") or 0)
                         total=data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                         self.download_progress.emit(done,int(total),name)
-                path,digest,size=download_video_page(job["url"],self.output,hook)
+                path,digest,size=download_video_page(
+                    job["url"],self.output,hook,referer=job.get("page")
+                )
             else:
                 path,digest,size=download_file(
                     job["url"],job["kind"],self.output,
