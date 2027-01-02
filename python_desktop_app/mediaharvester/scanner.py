@@ -134,12 +134,14 @@ def _link_labels(html, base):
     labels = {}
     for element in soup.find_all(["a", "form", "button"]):
         attrs = ("href", "action", "formaction", "data-href", "data-download-url")
-        label = " ".join(filter(None, (
-            element.get_text(" ", strip=True),
-            element.get("aria-label"),
-            element.get("title"),
-            element.get("download"),
-        )))
+        label = " ".join(
+            str(value) for value in (
+                element.get_text(" ", strip=True),
+                element.get("aria-label"),
+                element.get("title"),
+                element.get("download"),
+            ) if value
+        )
         if not label:
             continue
         for attr in attrs:
