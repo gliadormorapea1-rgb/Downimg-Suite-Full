@@ -19,6 +19,20 @@ def test_video_page_host_detection():
     assert is_video_page("https://vimeo.com/123")
     assert not is_video_page("https://example.test/video")
 
+
+def test_play_control_script_uses_only_exact_labels_and_respects_limit():
+    from mediaharvester.scanner import PLAY_CONTROL_LABELS, _play_control_script
+
+    assert PLAY_CONTROL_LABELS == {
+        "play", "play video", "watch video", "تشغيل", "تشغيل الفيديو"
+    }
+    script = _play_control_script(2)
+    assert "slice(0,2)" in script
+    assert "labels.some(x=>allowed.has(x))" in script
+    assert "download" not in script.lower()
+    assert "accept" not in script.lower()
+
+
 def test_network_response_media_detection_without_file_extension():
     from mediaharvester.scanner import _kind_from_network_response
 
