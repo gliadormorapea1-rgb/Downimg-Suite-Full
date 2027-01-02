@@ -202,12 +202,12 @@ def test_resumable_download_appends_only_matching_content_range(monkeypatch, tmp
     target = tmp_path / "PDFs" / "archive.bin"
     partial = downloader_module._partial_path(target, url)
     partial.parent.mkdir(parents=True)
-    partial.write_bytes(b"abc")
+    partial.write_bytes(b"%PD")
     calls = []
 
     class FakeResponse:
         status_code = 206
-        headers = {"Content-Range": "bytes 3-5/6", "Content-Length": "3",
+        headers = {"Content-Range": "bytes 3-7/8", "Content-Length": "5",
                    "Content-Type": "application/octet-stream"}
 
         def __enter__(self):
@@ -223,7 +223,7 @@ def test_resumable_download_appends_only_matching_content_range(monkeypatch, tmp
             pass
 
         def iter_content(self, _chunk_size):
-            yield b"def"
+            yield b"F-abc"
 
     def fake_get(request_url, **kwargs):
         calls.append((request_url, dict(kwargs["headers"])))
@@ -236,8 +236,8 @@ def test_resumable_download_appends_only_matching_content_range(monkeypatch, tmp
     )
 
     assert calls[0][1]["Range"] == "bytes=3-"
-    assert path.read_bytes() == b"abcdef"
-    assert size == 6
+    assert path.read_bytes() == b"%PDF-abc"
+    assert size == 8
 
 
 def test_mismatched_content_range_discards_partial_and_restarts(monkeypatch, tmp_path: Path):
@@ -247,7 +247,7 @@ def test_mismatched_content_range_discards_partial_and_restarts(monkeypatch, tmp
     target = tmp_path / "PDFs" / "archive.bin"
     partial = downloader_module._partial_path(target, url)
     partial.parent.mkdir(parents=True)
-    partial.write_bytes(b"old")
+    partial.write_bytes(b"%PD")
     calls = []
 
     class FakeResponse:
@@ -276,10 +276,10 @@ def test_mismatched_content_range_discards_partial_and_restarts(monkeypatch, tmp
         calls.append(dict(kwargs["headers"]))
         if len(calls) == 1:
             return FakeResponse(
-                206, {"Content-Range": "bytes 2-5/6", "Content-Length": "4"}, b"cdef"
+                206, {"Content-Range": "bytes 2-7/8", "Content-Length": "6"}, b"DF-abc"
             )
         return FakeResponse(
-            200, {"Content-Length": "6", "Content-Type": "application/octet-stream"}, b"abcdef"
+            200, {"Content-Length": "8", "Content-Type": "application/octet-stream"}, b"%PDF-abc"
         )
 
     monkeypatch.setattr(downloader_module, "validate_public_url", lambda _url: True)
@@ -391,8 +391,8 @@ def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch
     def fake_get(_url, **kwargs):
         calls.append(kwargs["headers"].get("Range"))
         if len(calls) == 1:
-            return FakeResponse("bytes 3-4/6", b"de")
-        return FakeResponse("bytes 5-5/6", b"f")
+            return FakeResponse("bytes 3-5/8", b"F-a")
+        return FakeResponse("bytes 6-7/8", b"bc")
 
     monkeypatch.setattr(downloader_module, "validate_public_url", lambda _url: True)
     monkeypatch.setattr(downloader_module.requests, "get", fake_get)
@@ -400,7 +400,7 @@ def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch
         url, "pdf", tmp_path, retries=2
     )
 
-    assert calls == ["bytes=3-", "bytes=5-"]
+    assert calls == ["bytes=3-", "bytes=6-"]
     assert path.read_bytes() == b"abcdef"
     assert size == 6
 
