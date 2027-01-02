@@ -20,6 +20,13 @@ def files(root: Path):
 
 
 def build_delta(base: Path, target: Path, from_version: str, to_version: str, output: Path):
+    for directory, expected in ((base, from_version), (target, to_version)):
+        version_path = directory / "version.json"
+        if not version_path.is_file():
+            raise ValueError(f"Missing version metadata: {version_path}")
+        actual = str(json.loads(version_path.read_text(encoding="utf-8")).get("version", ""))
+        if actual != expected:
+            raise ValueError(f"Version mismatch in {directory}: expected {expected}, found {actual}")
     old, new = files(base), files(target)
     changed = [
         {"path": name, "sha256": digest(path)}
