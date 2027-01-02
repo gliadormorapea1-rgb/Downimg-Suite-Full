@@ -1,5 +1,5 @@
 #define AppName "Downimg Suite"
-#define AppVersion "1.2.2"
+#define AppVersion GetEnv("APP_VERSION")
 #define AppPublisher "Downimg Suite"
 
 [Setup]
