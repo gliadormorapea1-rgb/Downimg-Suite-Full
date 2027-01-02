@@ -221,7 +221,7 @@ def _browser_extract(page,url,scroll_steps):
         if page.evaluate("document.documentElement.scrollHeight")==old and not clicked: break
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
-def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None):
+def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,progress=None,render_js=True,scroll_steps=8,on_discovered=None,should_stop=None):
     if not validate_public_url(start_url):
         host=urlparse(start_url).hostname or "(unknown)"
         try:
@@ -268,6 +268,8 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             browser=context=page=None
     try:
         while queue and len(visited)<max_pages:
+            if should_stop is not None and should_stop():
+                break
             url,depth=queue.popleft(); url=urldefrag(url)[0]
             if url in visited: continue
             visited.add(url)
