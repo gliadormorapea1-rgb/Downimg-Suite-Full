@@ -106,7 +106,8 @@ def test_images_start_downloading_before_scan_finishes(monkeypatch, tmp_path: Pa
         return root / "Images" / "original.jpg", "sha256", 123
 
     def fake_scan(url, kinds, max_pages, depth, sitemap, progress=None,
-                  render_js=True, scroll_steps=8, on_discovered=None):
+                  render_js=True, scroll_steps=8, on_discovered=None, should_stop=None):
+        assert callable(should_stop)
         on_discovered(item)
         assert downloaded.wait(3), "download did not begin while scanning"
         return [item]
