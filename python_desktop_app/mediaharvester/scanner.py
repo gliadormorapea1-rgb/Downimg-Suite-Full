@@ -64,6 +64,7 @@ def is_stream_manifest(url, content_type=""):
         "application/vnd.apple.mpegurl",
         "application/x-mpegurl",
         "audio/mpegurl",
+        "audio/x-mpegurl",
         "application/dash+xml",
     }
 
