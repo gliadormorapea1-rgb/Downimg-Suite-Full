@@ -256,10 +256,11 @@ def _kind_from_network_response(url, headers):
             if classify_url(filename) != "audio":
                 return None
         return "audio"
+    if content_type in {"audio/mpegurl", "audio/x-mpegurl"}:
+        return "audio"
     if content_type in {
         "application/vnd.apple.mpegurl",
         "application/x-mpegurl",
-        "audio/mpegurl",
         "application/dash+xml",
     }:
         return "video"
