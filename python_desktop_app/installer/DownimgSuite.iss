@@ -32,11 +32,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 ; Reuse the existing installation directory. User downloads/configuration are kept outside {app}.
 ; The same AppId makes this an upgrade of the existing Downimg Suite installation.
-Source: "..\dist\DownimgSuite\\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\DownimgSuite\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\\Downimg Suite"; Filename: "{app}\\DownimgSuite.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\\Downimg Suite"; Filename: "{app}\\DownimgSuite.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\Downimg Suite"; Filename: "{app}\DownimgSuite.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 ; Existing app data and downloads are not removed during an upgrade.
 ; One launcher opens both tools as tabs. No background service or auto-start.
