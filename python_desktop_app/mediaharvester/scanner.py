@@ -9,6 +9,7 @@ from .hybrid_extractors import extract_gallery_dl_urls, extract_rule_urls
 UA = "MediaHarvester/1.1 (+respectful media collection)"
 IMAGE_EXTS = {".jpg",".jpeg",".png",".webp",".avif",".gif",".bmp",".svg",".tif",".tiff"}
 VIDEO_EXTS = {".mp4",".webm",".mov",".m4v",".mkv",".avi",".mpeg",".mpg",".m3u8",".mpd"}
+AUDIO_EXTS = {".mp3",".m4a",".aac",".ogg",".oga",".opus",".wav",".flac",".aiff",".wma",".mid",".midi"}
 VIDEO_HOSTS = ("youtube.com","youtu.be","vimeo.com","dailymotion.com","twitch.tv")
 
 DOWNLOAD_PATH_TOKENS = {
@@ -52,6 +53,7 @@ def classify_url(url):
     if suffix in IMAGE_EXTS: return "image"
     if suffix == ".pdf": return "pdf"
     if suffix in VIDEO_EXTS: return "video"
+    if suffix in AUDIO_EXTS: return "audio"
     return None
 
 def is_stream_manifest(url, content_type=""):
@@ -244,6 +246,11 @@ def _kind_from_network_response(url, headers):
         if content_type in {"video/mp2t", "video/iso.segment"}:
             return None
         return "video"
+    if content_type.startswith("audio/"):
+        # Skip common fragmented audio containers used as HLS/DASH segments.
+        if content_type in {"audio/mp4", "audio/iso.segment"}:
+            return None
+        return "audio"
     if content_type in {
         "application/vnd.apple.mpegurl",
         "application/x-mpegurl",
@@ -463,6 +470,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 if "application/pdf" in ctype: direct="pdf"
                 elif ctype.startswith("image/"): direct="image"
                 elif ctype.startswith("video/"): direct="video"
+                elif ctype.startswith("audio/") and not is_stream_manifest(response.url, ctype): direct="audio"
             if not direct and "octet-stream" in ctype:
                 disposition=response.headers.get("Content-Disposition","")
                 match=re.search(r"filename\*?=(?:UTF-8'')?[\"']?([^;\"']+)",disposition,re.I)
