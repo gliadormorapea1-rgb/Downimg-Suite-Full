@@ -91,6 +91,31 @@ def file_hash(path):
     return digest.hexdigest(), size
 
 
+def _reserve_final_path(folder: Path, preferred: Path, digest: str):
+    """Reserve a collision-free final filename before publishing a completed file.
+
+    O_EXCL prevents simultaneous download workers from overwriting each other's
+    output when different URLs share the same basename.
+    """
+    index = 0
+    while True:
+        candidate = preferred if index == 0 else folder / f"{preferred.stem}_{index}{preferred.suffix}"
+        try:
+            descriptor = os.open(str(candidate), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:
+            try:
+                if candidate.is_file() and candidate.stat().st_size > 0:
+                    existing_digest, _ = file_hash(candidate)
+                    if existing_digest == digest:
+                        return candidate, False
+            except OSError:
+                pass
+            index += 1
+            continue
+        os.close(descriptor)
+        return candidate, True
+
+
 def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retries=3, progress=None, referer=None,
                   min_width=160, min_height=120, min_file_size_bytes=2048):
     if kind not in FOLDERS:
@@ -193,20 +218,18 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                         raise
 
                 digest, size = file_hash(temp)
-                final = folder / safe_name(url, response.headers.get("Content-Type"))
-                if final.exists():
-                    old_hash, _ = file_hash(final)
-                    if old_hash == digest:
-                        temp.unlink(missing_ok=True)
-                        if progress:
-                            progress(size, size)
-                        return final, digest, size
-                    index = 1
-                    stem, suffix = final.stem, final.suffix
-                    while (folder / f"{stem}_{index}{suffix}").exists():
-                        index += 1
-                    final = folder / f"{stem}_{index}{suffix}"
-                temp.replace(final)
+                preferred = folder / safe_name(url, response.headers.get("Content-Type"))
+                final, reserved = _reserve_final_path(folder, preferred, digest)
+                if not reserved:
+                    temp.unlink(missing_ok=True)
+                    if progress:
+                        progress(size, size)
+                    return final, digest, size
+                try:
+                    temp.replace(final)
+                except Exception:
+                    final.unlink(missing_ok=True)
+                    raise
                 if progress:
                     progress(size, size)
                 return final, digest, size
