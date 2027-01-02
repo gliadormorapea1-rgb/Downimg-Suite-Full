@@ -32,10 +32,10 @@ def test_persistent_queue_retries_and_completes(tmp_path: Path):
     store = Store(tmp_path / "queue.sqlite3")
     store.add_many([{"url":"https://example.test/file.pdf","kind":"pdf"}])
     job = store.next_job()
-    assert job and job["attempts"] == 0
+    assert job and job["attempts"] == 1
     store.fail(job["id"], "network failure")
     retry = store.next_job()
-    assert retry and retry["attempts"] == 1
+    assert retry and retry["attempts"] == 2
     store.finish(retry["id"], tmp_path / "file.pdf", "abc123", 42)
     assert store.counts()["done"] == 1
 
@@ -301,3 +301,41 @@ def test_content_range_parser_rejects_malformed_and_accepts_valid_values():
     assert _parse_content_range("bytes 9-19/20") == (9, 19, 20)
     assert _parse_content_range("bytes 10-20/20") is None
     assert _parse_content_range("not-a-range") is None
+
+
+def test_rescan_requeues_failed_and_skipped_jobs_but_preserves_completed_jobs(tmp_path: Path):
+    store = Store(tmp_path / "queue.sqlite3")
+    failed = {"url": "https://example.test/files/failed.pdf", "kind": "pdf", "page": "https://example.test"}
+    skipped = {"url": "https://example.test/images/small.jpg", "kind": "image", "page": "https://example.test"}
+    done = {"url": "https://example.test/files/done.pdf", "kind": "pdf", "page": "https://example.test"}
+    store.add_many([failed, skipped, done])
+
+    failed_job = store.next_job([failed["url"]])
+    store.fail(failed_job["id"], "temporary error")
+    skipped_job = store.next_job([skipped["url"]])
+    store.skip(skipped_job["id"], "below quality threshold")
+    done_job = store.next_job([done["url"]])
+    store.finish(done_job["id"], tmp_path / "done.pdf", "sha256", 123)
+
+    store.add_many([failed, skipped, done])
+
+    statuses = store.statuses_for_urls([failed["url"], skipped["url"], done["url"]])
+    assert statuses[failed["url"]]["status"] == "queued"
+    assert statuses[skipped["url"]]["status"] == "queued"
+    assert statuses[done["url"]]["status"] == "done"
+
+    retry = store.next_job([failed["url"]])
+    assert retry and retry["attempts"] == 1
+
+
+def test_next_job_claim_is_exclusive_between_store_instances(tmp_path: Path):
+    path = tmp_path / "queue.sqlite3"
+    first = Store(path)
+    second = Store(path)
+    first.add_many([{"url": "https://example.test/one.pdf", "kind": "pdf"}])
+
+    claimed_first = first.next_job()
+    claimed_second = second.next_job()
+
+    assert claimed_first is not None
+    assert claimed_second is None
