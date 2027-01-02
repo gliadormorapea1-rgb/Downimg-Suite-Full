@@ -43,6 +43,19 @@ def test_audio_url_classification_and_network_mime_detection():
     ) == "audio"
 
 
+def test_audio_content_validation_accepts_audio_and_rejects_html(tmp_path: Path):
+    from mediaharvester.downloader import _check_audio_content
+
+    audio = tmp_path / "track.mp3"
+    audio.write_bytes(b"ID3" + b"\\x00" * 24)
+    _check_audio_content(audio, "audio/mpeg")
+
+    html = tmp_path / "fake.mp3"
+    html.write_text("<html><body>login required</body></html>", encoding="utf-8")
+    with pytest.raises(ValueError, match="صفحة ويب"):
+        _check_audio_content(html, "text/html")
+
+
 def test_audio_downloads_have_a_dedicated_output_folder():
     from mediaharvester.downloader import FOLDERS
 
