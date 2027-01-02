@@ -7,7 +7,7 @@ from PySide6.QtCore import QObject, Signal
 from .scanner import scan_site, is_video_page, is_stream_manifest
 from .hybrid_extractors import ensure_rules_file
 from .db import Store
-from .downloader import download_file, download_video_page, ImageQualityFilterError
+from .downloader import download_file, download_video_page, download_audio_page, ImageQualityFilterError
 from utils.ai_dataset import register_image
 
 class CrawlWorker(QObject):
@@ -30,13 +30,16 @@ class CrawlWorker(QObject):
     def _download_one(self,job):
         name=job["url"].rsplit("/",1)[-1] or job["url"]
         try:
-            if job["kind"]=="video" and (is_video_page(job["url"]) or is_stream_manifest(job["url"],job.get("content_type",""))):
+            if job["kind"] in {"video", "audio"} and (
+                is_video_page(job["url"]) or is_stream_manifest(job["url"],job.get("content_type",""))
+            ):
                 def hook(data):
                     if data.get("status")=="downloading":
                         done=int(data.get("downloaded_bytes") or 0)
                         total=data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                         self.download_progress.emit(done,int(total),name)
-                path,digest,size=download_video_page(
+                downloader = download_audio_page if job["kind"] == "audio" else download_video_page
+                path,digest,size=downloader(
                     job["url"],self.output,hook,referer=job.get("page")
                 )
             else:
