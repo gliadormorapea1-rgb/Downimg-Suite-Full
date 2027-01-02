@@ -14,6 +14,34 @@ def test_media_url_classification():
     assert classify_url("https://example.test/movie.mp4") == "video"
     assert classify_url("https://example.test/page") is None
 
+
+def test_audio_url_classification_and_network_mime_detection():
+    from mediaharvester.scanner import _kind_from_network_response
+
+    assert classify_url("https://cdn.example.test/audio/track.mp3?token=abc") == "audio"
+    assert classify_url("https://cdn.example.test/audio/track.flac") == "audio"
+    assert classify_url("https://cdn.example.test/audio/track.mp4") == "video"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/stream?id=audio",
+        {"content-type": "audio/mpeg"},
+    ) == "audio"
+    assert _kind_from_network_response(
+        "https://cdn.example.test/stream?id=audio",
+        {"content-type": "audio/ogg; codecs=opus"},
+    ) == "audio"
+    # Fragmented audio is not a standalone downloadable track.
+    assert _kind_from_network_response(
+        "https://cdn.example.test/chunk",
+        {"content-type": "audio/mp4"},
+    ) is None
+
+
+def test_audio_downloads_have_a_dedicated_output_folder():
+    from mediaharvester.downloader import FOLDERS
+
+    assert FOLDERS["audio"] == "Audio"
+
+
 def test_video_page_host_detection():
     assert is_video_page("https://www.youtube.com/watch?v=abc")
     assert is_video_page("https://vimeo.com/123")
