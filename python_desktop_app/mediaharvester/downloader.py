@@ -36,7 +36,7 @@ FOLDERS = {"image": "Images", "pdf": "PDFs", "video": "Videos"}
 
 def safe_name(url, content_type=None):
     name = Path(unquote(urlparse(url).path)).name or "download"
-    name = re.sub(r'[<>:"/\\\\|?*\\x00-\\x1f]', "_", name).strip(" .") or "download"
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "download"
     if "." not in name and content_type:
         ext = mimetypes.guess_extension(content_type.split(";")[0].strip())
         if ext:
@@ -51,7 +51,7 @@ def _partial_path(target: Path, url: str) -> Path:
 
 
 def _parse_content_range(value: str | None):
-    match = re.fullmatch(r"bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", str(value or "").strip(), re.I)
+    match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", str(value or "").strip(), re.I)
     if not match:
         return None
     start, end = int(match.group(1)), int(match.group(2))
