@@ -285,10 +285,10 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             raise ValueError(f"تعذر حل اسم النطاق عبر DNS: {host} — {exc}") from exc
         raise ValueError("الرابط غير صالح أو يشير إلى عنوان محلي/خاص.")
     session=requests.Session(); session.headers.update({"User-Agent":UA})
-    root=urlparse(start_url); queue=deque([(start_url,0)]); visited=set(); found={}
+    root=urlparse(start_url); queue=deque([(start_url,0,start_url)]); visited=set(); found={}
     # robots.txt is intentionally not fetched or parsed: the user selected
     # unrestricted crawling, so its Disallow rules do not filter page URLs.
-    if include_sitemap: queue.extend((u,0) for u in _sitemaps(start_url,session))
+    if include_sitemap: queue.extend((u,0,start_url) for u in _sitemaps(start_url,session))
     browser=None; context=None; page=None
     def add_found(media_url,kind,page_url):
         if kind not in selected: return
@@ -325,11 +325,11 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         while queue and len(visited)<max_pages:
             if should_stop is not None and should_stop():
                 break
-            url,depth=queue.popleft(); url=urldefrag(url)[0]
+            url,depth,source_page=queue.popleft(); url=urldefrag(url)[0]
             if url in visited: continue
             visited.add(url)
             if "video" in selected and is_video_page(url):
-                add_found(url,"video",url)
+                add_found(url,"video",source_page or url)
             try:
                 response=_safe_get(session,url,timeout=25,max_bytes=4*1024*1024,read_body=False)
             except (requests.RequestException, ValueError) as exc:
@@ -348,7 +348,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 if match: direct=classify_url(unquote(match.group(1).strip()))
             if direct:
                 _close_response(response)
-                if direct in selected: add_found(response.url,direct,url)
+                if direct in selected: add_found(response.url,direct,source_page or url)
                 continue
             if "html" not in ctype and not ctype.startswith("text/") and ctype:
                 _close_response(response)
@@ -390,7 +390,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                     urlparse(absolute).netloc.lower()==root.netloc.lower()
                     or is_download_candidate(absolute,link_labels.get(absolute,""))
                 ):
-                    queue.append((absolute,depth+1))
+                    queue.append((absolute,depth+1,url))
             if progress: progress(len(visited),len(found),url)
     finally:
         if context:
