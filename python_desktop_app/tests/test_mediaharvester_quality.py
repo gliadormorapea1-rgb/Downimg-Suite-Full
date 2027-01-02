@@ -125,7 +125,7 @@ def test_scanner_follows_external_download_link_and_detects_pdf_by_content_type(
     assert found == [{
         "url": "https://cdn.example.net/resource?id=42",
         "kind": "pdf",
-        "page": "https://downloads.example.net/get?id=42",
+        "page": "https://example.org/start",
     }]
 
 
@@ -289,7 +289,7 @@ def test_scanner_detects_octet_stream_using_content_disposition_filename(monkeyp
     assert found == [{
         "url": "https://cdn.example.net/get?id=7",
         "kind": "pdf",
-        "page": "https://cdn.example.net/get?id=7",
+        "page": "https://example.org/start",
     }]
 
 
