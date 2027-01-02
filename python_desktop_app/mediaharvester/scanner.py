@@ -73,8 +73,37 @@ def _srcset_urls(value, base):
         candidates.append((score,urljoin(base,bits[0])))
     return [url for _,url in sorted(candidates, key=lambda item:item[0], reverse=True)]
 
-def _safe_get(session, url, timeout=25, max_bytes=4*1024*1024):
-    """Requests helper that validates every redirect before making the next request."""
+def _close_response(response):
+    close = getattr(response, "close", None)
+    if callable(close):
+        close()
+
+
+def _read_response_body(response, max_bytes):
+    length = response.headers.get("Content-Length")
+    if length and length.isdigit() and int(length) > max_bytes:
+        _close_response(response)
+        raise ValueError("استجابة أكبر من الحد المسموح")
+    chunks = []
+    total = 0
+    iterator = getattr(response, "iter_content", None)
+    if not callable(iterator):
+        return response
+    for chunk in iterator(65536):
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_bytes:
+            _close_response(response)
+            raise ValueError("استجابة أكبر من الحد المسموح")
+        chunks.append(chunk)
+    response._content = b"".join(chunks)
+    response._content_consumed = True
+    return response
+
+
+def _safe_get(session, url, timeout=25, max_bytes=4*1024*1024, read_body=True):
+    """Validate every redirect; callers can inspect media headers without reading its body."""
     current_url = url
     for _hop in range(6):
         if not validate_public_url(current_url):
@@ -84,29 +113,13 @@ def _safe_get(session, url, timeout=25, max_bytes=4*1024*1024):
         )
         if response.status_code in (301, 302, 303, 307, 308):
             location = response.headers.get("Location")
-            response.close()
+            _close_response(response)
             if not location:
                 raise ValueError("تحويل HTTP لا يحتوي على عنوان وجهة")
             current_url = urljoin(current_url, location)
             continue
         response.raise_for_status()
-        length = response.headers.get("Content-Length")
-        if length and length.isdigit() and int(length) > max_bytes:
-            response.close()
-            raise ValueError("استجابة أكبر من الحد المسموح")
-        chunks = []
-        total = 0
-        for chunk in response.iter_content(65536):
-            if not chunk:
-                continue
-            total += len(chunk)
-            if total > max_bytes:
-                response.close()
-                raise ValueError("استجابة أكبر من الحد المسموح")
-            chunks.append(chunk)
-        response._content = b"".join(chunks)
-        response._content_consumed = True
-        return response
+        return _read_response_body(response, max_bytes) if read_body else response
     raise ValueError("تجاوز الطلب الحد المسموح من التحويلات")
 
 
@@ -317,26 +330,45 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             visited.add(url)
             if "video" in selected and is_video_page(url):
                 add_found(url,"video",url)
+            direct_hint=classify_url(url)
+            if direct_hint:
+                add_found(url,direct_hint,url)
+                continue
             try:
-                response=_safe_get(session,url,timeout=25,max_bytes=4*1024*1024)
+                response=_safe_get(session,url,timeout=25,max_bytes=4*1024*1024,read_body=False)
             except (requests.RequestException, ValueError) as exc:
                 if progress:
                     progress(len(visited), len(found), f"{url} — تعذر جلب الصفحة: {exc}")
                 continue
             direct=classify_url(response.url)
+            ctype=response.headers.get("Content-Type","").lower()
             if not direct:
-                ctype=response.headers.get("Content-Type","").lower()
                 if "application/pdf" in ctype: direct="pdf"
                 elif ctype.startswith("image/"): direct="image"
                 elif ctype.startswith("video/"): direct="video"
+            if not direct and "octet-stream" in ctype:
+                disposition=response.headers.get("Content-Disposition","")
+                match=re.search(r"filename\\*?=(?:UTF-8'')?[\"']?([^;\"']+)",disposition,re.I)
+                if match: direct=classify_url(unquote(match.group(1).strip()))
             if direct:
+                _close_response(response)
                 if direct in selected: add_found(response.url,direct,url)
                 continue
-            ctype=response.headers.get("Content-Type","").lower()
-            if "html" not in ctype and not response.text.lstrip().startswith("<"): continue
-            media,links=_extract(response.text,response.url)
-            link_labels=_link_labels(response.text,response.url)
-            rule_media,rule_links=extract_rule_urls(response.text,response.url,classify_url)
+            if "html" not in ctype and not ctype.startswith("text/") and ctype:
+                _close_response(response)
+                continue
+            try:
+                _read_response_body(response,4*1024*1024)
+            except ValueError as exc:
+                if progress: progress(len(visited),len(found),f"{url} — {exc}")
+                continue
+            body=response.text
+            if "html" not in ctype and not body.lstrip().startswith("<"):
+                _close_response(response)
+                continue
+            media,links=_extract(body,response.url)
+            link_labels=_link_labels(body,response.url)
+            rule_media,rule_links=extract_rule_urls(body,response.url,classify_url)
             links.extend(rule_links)
             if page:
                 try:
