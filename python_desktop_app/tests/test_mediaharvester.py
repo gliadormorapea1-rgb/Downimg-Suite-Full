@@ -1,6 +1,7 @@
 from pathlib import Path
 import pytest
-from threading import Event
+from threading import Event, Barrier
+from concurrent.futures import ThreadPoolExecutor
 from mediaharvester.db import Store
 from mediaharvester.scanner import classify_url, is_video_page, _extract
 from mediaharvester.gui import parse_input_urls
@@ -328,17 +329,28 @@ def test_rescan_requeues_failed_and_skipped_jobs_but_preserves_completed_jobs(tm
     assert retry and retry["attempts"] == 1
 
 
-def test_next_job_claim_is_exclusive_between_store_instances(tmp_path: Path):
+def test_next_job_claim_is_exclusive_between_concurrent_store_instances(tmp_path: Path):
     path = tmp_path / "queue.sqlite3"
-    first = Store(path)
-    second = Store(path)
-    first.add_many([{"url": "https://example.test/one.pdf", "kind": "pdf"}])
+    Store(path).add_many([
+        {"url": "https://example.test/one.pdf", "kind": "pdf"},
+        {"url": "https://example.test/two.pdf", "kind": "pdf"},
+    ])
+    barrier = Barrier(3)
 
-    claimed_first = first.next_job()
-    claimed_second = second.next_job()
+    def claim():
+        local_store = Store(path)
+        barrier.wait()
+        return local_store.next_job()
 
-    assert claimed_first is not None
-    assert claimed_second is None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(claim)
+        second = pool.submit(claim)
+        barrier.wait()
+        claimed = [first.result(), second.result()]
+
+    assert all(job is not None for job in claimed)
+    assert len({job["id"] for job in claimed}) == 2
+    assert {job["status"] for job in claimed} == {"downloading"}
 
 
 def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch, tmp_path: Path):
