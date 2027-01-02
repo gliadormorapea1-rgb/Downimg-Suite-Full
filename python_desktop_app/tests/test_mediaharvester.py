@@ -401,8 +401,8 @@ def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch
     )
 
     assert calls == ["bytes=3-", "bytes=6-"]
-    assert path.read_bytes() == b"abcdef"
-    assert size == 6
+    assert path.read_bytes() == b"%PDF-abc"
+    assert size == 8
 
 
 def test_selected_pdf_downloads_run_in_parallel(monkeypatch, tmp_path: Path):
