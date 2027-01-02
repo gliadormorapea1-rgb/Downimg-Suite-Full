@@ -29,8 +29,14 @@ jobs:
         working-directory: python_desktop_app
 
     steps:
-      - name: Check out main
+      - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Set release version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.2.2' }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Set up Python 3.11 x64
         uses: actions/setup-python@v5
