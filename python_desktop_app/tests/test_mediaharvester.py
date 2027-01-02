@@ -3,7 +3,7 @@ import pytest
 from threading import Event, Barrier
 from concurrent.futures import ThreadPoolExecutor
 from mediaharvester.db import Store
-from mediaharvester.scanner import classify_url, is_video_page, _extract
+from mediaharvester.scanner import classify_url, is_video_page, is_stream_manifest, _extract
 from mediaharvester.gui import parse_input_urls
 from mediaharvester import worker as worker_module
 from mediaharvester.worker import CrawlWorker
@@ -74,6 +74,17 @@ def test_browser_media_scripts_include_audio_elements():
     from mediaharvester.scanner import _frame_media_script
 
     assert "audio,video,source" in _frame_media_script()
+
+
+def test_audio_only_manifest_is_recognized_for_stream_download():
+    assert is_stream_manifest(
+        "https://cdn.example.test/live/playlist",
+        "audio/mpegurl",
+    )
+    assert is_stream_manifest(
+        "https://cdn.example.test/live/playlist",
+        "audio/x-mpegurl",
+    )
 
 
 def test_video_page_host_detection():
