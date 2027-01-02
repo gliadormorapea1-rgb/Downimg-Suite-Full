@@ -234,6 +234,29 @@ def _extract(html, base):
         if value: media.append(urljoin(base,value))
     return list(dict.fromkeys(media)),list(dict.fromkeys(links))
 
+def detect_stream_protection(manifest_text, content_type=""):
+    """Return safe DRM/encryption indicators only; never expose key or license URLs."""
+    text = str(manifest_text or "")
+    mime = str(content_type or "").split(";", 1)[0].strip().lower()
+    upper = text.upper()
+    if "#EXT-X-KEY" in upper:
+        if re.search(r"#EXT-X-KEY[^\\r\\n]*METHOD\\s*=\\s*SAMPLE-AES", upper):
+            return {"protected": True, "format": "hls", "reason": "sample_aes"}
+        if re.search(r"#EXT-X-KEY[^\\r\\n]*METHOD\\s*=\\s*AES-128", upper):
+            return {"protected": True, "format": "hls", "reason": "aes_128"}
+        if re.search(r"#EXT-X-KEY[^\\r\\n]*METHOD\\s*=\\s*(?!NONE)", upper):
+            return {"protected": True, "format": "hls", "reason": "encrypted_segments"}
+    if "CONTENTPROTECTION" in upper or any(x in upper for x in (
+        "URN:UUID:EDEF8BA9-79D6-4ACE-A3C8-27DCD51D21ED",
+        "URN:UUID:9A04F079-9840-4286-AB92-E65BE0885F95",
+        "URN:UUID:94CE86FB-07FF-4F43-ADFB- E6B2A6C08702".replace(" ", ""),
+    )):
+        return {"protected": True, "format": "dash", "reason": "content_protection"}
+    if mime == "application/dash+xml" and "CONTENTPROTECTION" in upper:
+        return {"protected": True, "format": "dash", "reason": "content_protection"}
+    return {"protected": False, "format": "hls" if "#EXTM3U" in upper else ("dash" if "<MPD" in upper else "unknown"), "reason": "no_encryption_marker"}
+
+
 def _kind_from_network_response(url, headers):
     """Identify media returned by the browser even when its URL has no extension."""
     content_type = str(headers.get("content-type", "")).split(";", 1)[0].strip().lower()
@@ -416,6 +439,15 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     def observe_response(response):
         try:
             media_kind=_kind_from_network_response(response.url,response.headers)
+            response_type = response.headers.get("content-type", "")
+            path = urlparse(response.url).path.lower()
+            if path.endswith((".m3u8", ".mpd")) or "mpegurl" in response_type.lower() or "dash+xml" in response_type.lower():
+                try:
+                    protection = detect_stream_protection(response.text(), response_type)
+                    if protection["protected"] and protection not in protected_streams:
+                        protected_streams.append(protection)
+                except Exception:
+                    pass
             if media_kind and validate_public_url(response.url):
                 _remember_network_media(
                     network_media, network_media_seen, response.url, media_kind,
@@ -539,6 +571,10 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 ):
                     queue.append((absolute,depth+1,url))
             if progress: progress(len(visited),len(found),url)
+            if protected_streams and progress:
+                labels = sorted({item["reason"] for item in protected_streams})
+                progress(len(visited), len(found), "تجربة DRM: تم رصد مؤشرات تشفير/حماية في بث الوسائط (" + ", ".join(labels) + ")؛ لم يتم استخراج مفاتيح أو طلب تراخيص.")
+                protected_streams.clear()
     finally:
         if context:
             try: context.close()
