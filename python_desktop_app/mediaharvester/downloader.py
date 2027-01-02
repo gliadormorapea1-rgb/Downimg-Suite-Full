@@ -267,7 +267,17 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                         progress(size, size)
                     return final, digest, size
                 try:
-                    temp.replace(final)
+                    # Windows antivirus/indexing software may briefly hold a
+                    # newly-created destination. Retry the atomic publish rather
+                    # than failing an otherwise complete download immediately.
+                    for publish_attempt in range(8):
+                        try:
+                            os.replace(str(temp), str(final))
+                            break
+                        except PermissionError:
+                            if publish_attempt == 7:
+                                raise
+                            time.sleep(0.05 * (publish_attempt + 1))
                 except Exception:
                     final.unlink(missing_ok=True)
                     raise
