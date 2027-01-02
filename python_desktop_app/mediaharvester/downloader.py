@@ -53,7 +53,7 @@ def _check_pdf_content(path: Path):
 def _check_video_content(path: Path, content_type: str = ""):
     content_type = str(content_type or "").lower()
     with Path(path).open("rb") as stream:
-        header = stream.read(2048).lstrip(b"\\xef\\xbb\\xbf \\t\\r\\n").lower()
+        header = stream.read(2048).lstrip(b"\xef\xbb\xbf \t\r\n").lower()
     if "text/html" in content_type or "application/json" in content_type:
         raise ValueError("الخادم أعاد صفحة HTML أو JSON بدل ملف الفيديو")
     if header.startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
