@@ -15,7 +15,7 @@ class CrawlWorker(QObject):
     pdf_candidates=Signal(object); finished=Signal()
     def __init__(self, urls, kinds, output, max_pages=100, depth=2, sitemap=True,
                  render_js=True, scroll_steps=8, selected_items=None,
-                 min_width=160, min_height=120, min_file_size_bytes=2048):
+                 min_width=160, min_height=120, min_file_size_bytes=2048, download_workers=3):
         super().__init__()
         self.urls=list(urls) if not isinstance(urls,str) else [urls]
         self.kinds=set(kinds); self.output=Path(output); self.max_pages=max_pages; self.depth=depth
@@ -23,6 +23,7 @@ class CrawlWorker(QObject):
         self.selected_items=list(selected_items) if selected_items is not None else None
         self.min_width=int(min_width); self.min_height=int(min_height)
         self.min_file_size_bytes=int(min_file_size_bytes)
+        self.download_workers=max(1,min(int(download_workers),8))
         self.stop_requested=False
         self.store=Store(self.output/".mediaharvester"/"queue.sqlite3")
     def stop(self): self.stop_requested=True
@@ -68,32 +69,45 @@ class CrawlWorker(QObject):
                 self.store.enqueue_selected(pdfs)
                 download_urls=[x["url"] for x in pdfs]
                 self.log.emit(f"تم تجهيز {len(pdfs)} ملف PDF اخترتها للتنزيل.")
-                while not self.stop_requested:
-                    job=self.store.next_job(download_urls)
-                    if not job: break
-                    self._download_one(job)
+                def consume_selected_pdfs(worker_index):
+                    while not self.stop_requested:
+                        job=self.store.next_job(download_urls)
+                        if not job: break
+                        self._download_one(job)
+                pdf_workers=[
+                    Thread(target=consume_selected_pdfs,args=(index,),
+                           name=f"MediaHarvesterPDF-{index+1}",daemon=True)
+                    for index in range(self.download_workers)
+                ]
+                for thread in pdf_workers: thread.start()
+                for thread in pdf_workers: thread.join()
                 statuses=self.store.statuses_for_urls(download_urls)
                 done=sum(1 for u in download_urls if u in statuses and statuses[u]["status"]=="done")
                 self.log.emit(f"نتيجة اختيار PDF: {done}/{len(download_urls)} مكتمل.")
             else:
                 discovered={}
                 download_queue=Queue()
-                def consume_downloads():
+                def consume_downloads(worker_index):
                     while True:
                         item=download_queue.get()
                         if item is None:
                             download_queue.task_done()
                             break
                         try:
+                            self.store.add_many([item])
+                            # Persist queued discoveries on stop so a later run can resume them.
                             if self.stop_requested:
                                 continue
-                            self.store.add_many([item])
                             job=self.store.next_job([item["url"]])
                             if job: self._download_one(job)
                         finally:
                             download_queue.task_done()
-                consumer=Thread(target=consume_downloads,name="MediaHarvesterDownloader",daemon=True)
-                consumer.start()
+                consumers=[
+                    Thread(target=consume_downloads,args=(index,),
+                           name=f"MediaHarvesterDownloader-{index+1}",daemon=True)
+                    for index in range(self.download_workers)
+                ]
+                for consumer in consumers: consumer.start()
                 def on_discovered(item):
                     discovered.setdefault(item["url"],item)
                     if item["kind"]!="pdf" and not self.stop_requested:
@@ -117,9 +131,9 @@ class CrawlWorker(QObject):
                             if not items:
                                 self.log.emit("لم يعثر الفحص على ملفات عامة قابلة للتنزيل من Scribd. قد يكون المستند خلف تسجيل دخول أو اشتراك أو حماية؛ لن يحاول البرنامج تجاوز هذه القيود.")
                 finally:
-                    download_queue.put(None)
+                    for _ in consumers: download_queue.put(None)
                     download_queue.join()
-                    consumer.join()
+                    for consumer in consumers: consumer.join()
                 pdfs=[x for x in discovered.values() if x["kind"]=="pdf"]
                 self.pdf_candidates.emit(pdfs)
                 expected={u:v for u,v in discovered.items() if v["kind"]=="image"}
