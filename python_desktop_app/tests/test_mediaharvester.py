@@ -457,3 +457,15 @@ def test_parallel_final_filename_reservations_do_not_overwrite(tmp_path: Path):
 
     assert len(set(paths)) == 2
     assert {path.read_bytes() for path in paths} == {b"first", b"second"}
+
+
+def test_selected_queue_supports_more_than_999_urls(tmp_path: Path):
+    store = Store(tmp_path / "queue.sqlite3")
+    urls = [f"https://example.test/docs/{index}.pdf" for index in range(1001)]
+    store.add_many([{"url": url, "kind": "pdf"} for url in urls])
+    with store.connect() as db:
+        db.execute("UPDATE jobs SET status='done' WHERE id <= 1000")
+
+    job = store.next_job(urls)
+    assert job is not None
+    assert job["url"] == urls[-1]
