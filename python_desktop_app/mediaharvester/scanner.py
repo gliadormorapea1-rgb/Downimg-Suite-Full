@@ -236,25 +236,31 @@ def _extract(html, base):
 
 def detect_stream_protection(manifest_text, content_type=""):
     """Return safe DRM/encryption indicators only; never expose key or license URLs."""
-    text = str(manifest_text or "")
+    text = str(manifest_text or "").replace("\\n", "\n").replace("\\r", "\r")
     mime = str(content_type or "").split(";", 1)[0].strip().lower()
     upper = text.upper()
     if "#EXT-X-KEY" in upper:
-        if re.search(r"#EXT-X-KEY[^\\r\\n]*METHOD\\s*=\\s*SAMPLE-AES", upper):
-            return {"protected": True, "format": "hls", "reason": "sample_aes"}
-        if re.search(r"#EXT-X-KEY[^\\r\\n]*METHOD\\s*=\\s*AES-128", upper):
-            return {"protected": True, "format": "hls", "reason": "aes_128"}
-        if re.search(r"#EXT-X-KEY[^\\r\\n]*METHOD\\s*=\\s*(?!NONE)", upper):
+        for line in upper.splitlines():
+            if not line.lstrip().startswith("#EXT-X-KEY"):
+                continue
+            method_match = re.search(r"\\bMETHOD\\s*=\\s*[\"']?([A-Z0-9-]+)", line)
+            if not method_match:
+                continue
+            method = method_match.group(1)
+            if method == "NONE":
+                continue
+            if method == "SAMPLE-AES":
+                return {"protected": True, "format": "hls", "reason": "sample_aes"}
+            if method == "AES-128":
+                return {"protected": True, "format": "hls", "reason": "aes_128"}
             return {"protected": True, "format": "hls", "reason": "encrypted_segments"}
     if "CONTENTPROTECTION" in upper or any(x in upper for x in (
         "URN:UUID:EDEF8BA9-79D6-4ACE-A3C8-27DCD51D21ED",
         "URN:UUID:9A04F079-9840-4286-AB92-E65BE0885F95",
-        "URN:UUID:94CE86FB-07FF-4F43-ADFB- E6B2A6C08702".replace(" ", ""),
+        "URN:UUID:94CE86FB-07FF-4F43-ADFB-E6B2A6C08702",
     )):
         return {"protected": True, "format": "dash", "reason": "content_protection"}
-    if mime == "application/dash+xml" and "CONTENTPROTECTION" in upper:
-        return {"protected": True, "format": "dash", "reason": "content_protection"}
-    return {"protected": False, "format": "hls" if "#EXTM3U" in upper else ("dash" if "<MPD" in upper else "unknown"), "reason": "no_encryption_marker"}
+    return {"protected": False, "format": "hls" if "#EXTM3U" in upper else ("dash" if "<MPD" in upper or mime == "application/dash+xml" else "unknown"), "reason": "no_encryption_marker"}
 
 
 def _kind_from_network_response(url, headers):
@@ -436,6 +442,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     browser=None; context=None; page=None
     network_media=[]
     network_media_seen=set()
+    protected_streams=[]
     def observe_response(response):
         try:
             media_kind=_kind_from_network_response(response.url,response.headers)
