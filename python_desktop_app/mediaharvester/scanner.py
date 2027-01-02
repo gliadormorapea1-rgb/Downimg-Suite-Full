@@ -253,6 +253,14 @@ def _kind_from_network_response(url, headers):
         return "video"
     return None
 
+def _remember_network_media(queue, seen, url, kind, content_type="", limit=3000):
+    """Deduplicate browser discoveries and bound memory on long/large pages."""
+    if not url or not kind or url in seen or len(seen) >= limit:
+        return False
+    seen.add(url)
+    queue.append((url, kind, str(content_type or "")))
+    return True
+
 
 def _browser_extract(page,url,scroll_steps):
     page.goto(url,wait_until="domcontentloaded",timeout=30000)
@@ -365,11 +373,15 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
     if include_sitemap: queue.extend((u,0,start_url) for u in _sitemaps(start_url,session))
     browser=None; context=None; page=None
     network_media=[]
+    network_media_seen=set()
     def observe_response(response):
         try:
             media_kind=_kind_from_network_response(response.url,response.headers)
             if media_kind and validate_public_url(response.url):
-                network_media.append((response.url,media_kind,str(response.headers.get("content-type",""))))
+                _remember_network_media(
+                    network_media, network_media_seen, response.url, media_kind,
+                    response.headers.get("content-type", ""),
+                )
         except Exception:
             # A failed or opaque browser response must not stop the page scan.
             pass
