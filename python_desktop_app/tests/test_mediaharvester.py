@@ -669,3 +669,48 @@ def test_completed_files_are_deduplicated_by_kind_and_sha256(tmp_path: Path):
     assert rows[first["url"]]["status"] == "done"
     assert rows[second["url"]]["status"] == "done"
     assert store.rows()[0]["output"] == str(first_path)
+
+
+
+def test_hls_encryption_markers_are_detected_without_exposing_key_uri():
+    from mediaharvester.scanner import detect_stream_protection
+
+    result = detect_stream_protection(
+        '#EXTM3U\\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://keys.example.test/secret"\\n',
+        "application/vnd.apple.mpegurl",
+    )
+    assert result == {"protected": True, "format": "hls", "reason": "sample_aes"}
+    assert "secret" not in str(result)
+
+
+def test_hls_aes128_is_reported_as_encrypted():
+    from mediaharvester.scanner import detect_stream_protection
+
+    result = detect_stream_protection(
+        '#EXTM3U\\n#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example.test/key"\\n'
+    )
+    assert result == {"protected": True, "format": "hls", "reason": "aes_128"}
+
+
+def test_dash_content_protection_is_detected_without_reading_license_data():
+    from mediaharvester.scanner import detect_stream_protection
+
+    result = detect_stream_protection(
+        '<MPD><Period><AdaptationSet><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/></AdaptationSet></Period></MPD>',
+        "application/dash+xml",
+    )
+    assert result == {"protected": True, "format": "dash", "reason": "content_protection"}
+
+
+def test_clear_hls_and_dash_are_not_marked_as_protected():
+    from mediaharvester.scanner import detect_stream_protection
+
+    assert detect_stream_protection("#EXTM3U\\n#EXTINF:5,\\nsegment.ts")["protected"] is False
+    assert detect_stream_protection("<MPD><Period/></MPD>", "application/dash+xml")["protected"] is False
+
+
+def test_hls_key_method_none_is_not_marked_as_encrypted():
+    from mediaharvester.scanner import detect_stream_protection
+
+    result = detect_stream_protection('#EXTM3U\\n#EXT-X-KEY:METHOD=NONE\\n')
+    assert result["protected"] is False
