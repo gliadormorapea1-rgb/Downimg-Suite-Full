@@ -240,13 +240,15 @@ def detect_stream_protection(manifest_text, content_type=""):
     mime = str(content_type or "").split(";", 1)[0].strip().lower()
     upper = text.upper()
     if "#EXT-X-KEY" in upper:
-        for line in upper.splitlines():
-            if not line.lstrip().startswith("#EXT-X-KEY"):
+        methods = re.findall(r"#EXT-X-KEY.*?METHOD\\s*=\\s*([A-Z0-9-]+)", upper, re.S)
+        for method in methods:
+            if method == "NONE":
                 continue
-            method_match = re.search(r"METHOD\s*=\s*([A-Z0-9-]+)", line)
-            if not method_match:
-                continue
-            method = method_match.group(1)
+            if method == "SAMPLE-AES":
+                return {"protected": True, "format": "hls", "reason": "sample_aes"}
+            if method == "AES-128":
+                return {"protected": True, "format": "hls", "reason": "aes_128"}
+            return {"protected": True, "format": "hls", "reason": "encrypted_segments"}
             if method == "NONE":
                 continue
             if method == "SAMPLE-AES":
