@@ -34,12 +34,25 @@ def test_audio_url_classification_and_network_mime_detection():
         "https://cdn.example.test/chunk",
         {"content-type": "audio/mp4"},
     ) is None
+    assert _kind_from_network_response(
+        "https://cdn.example.test/download?id=track",
+        {
+            "content-type": "audio/mp4",
+            "content-disposition": 'attachment; filename="recording.m4a"',
+        },
+    ) == "audio"
 
 
 def test_audio_downloads_have_a_dedicated_output_folder():
     from mediaharvester.downloader import FOLDERS
 
     assert FOLDERS["audio"] == "Audio"
+
+
+def test_browser_media_scripts_include_audio_elements():
+    from mediaharvester.scanner import _frame_media_script
+
+    assert "audio,video,source" in _frame_media_script()
 
 
 def test_video_page_host_detection():
