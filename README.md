@@ -43,6 +43,17 @@ build_windows.bat
 
 The Windows Actions workflow builds one `DownimgSuite.exe` containing both tools and the Inno Setup installer, then uploads the installer and portable app folder as a workflow artifact.
 
+### MediaHarvester
+
+- Crawls ordinary HTML and optional JavaScript-rendered pages, sitemaps, lazy-loaded images, and bounded “Load more” controls.
+- Combines generic HTML extraction, Gallery-dl URL extraction, and editable per-user LinkCrawler rules.
+- Supports 1–8 parallel downloads (configurable in the UI), selected-PDF downloads, and a persistent SQLite job queue.
+- Resumes interrupted HTTP downloads when the server supports byte ranges; verifies range responses and stores SHA-256 hashes.
+- Keeps filename collisions separate rather than overwriting another downloaded file.
+- Image quality limits are configurable; set a limit to `0` to disable that specific filter.
+
+The default MediaHarvester output folder is `Downloads/MediaHarvester`. Its queue database and resumable partial files are stored under the selected output folder.
+
 ## Security notes
 
 - Only HTTP and HTTPS URLs are accepted by the web crawler.
@@ -51,7 +62,7 @@ The Windows Actions workflow builds one `DownimgSuite.exe` containing both tools
 - Embedded URL credentials are rejected.
 - Archive path components and download filenames are sanitized.
 
-Crawler access controls do not bypass authentication, paywalls, robots policies, or site terms. Only download media that you have permission to access and retain.
+The crawler does not bypass authentication or paywalls. MediaHarvester does not fetch or apply `robots.txt` rules; this is not permission to ignore site terms or access restrictions. Only download media that you are authorized to access and retain.
 
 ## Continuous integration
 
