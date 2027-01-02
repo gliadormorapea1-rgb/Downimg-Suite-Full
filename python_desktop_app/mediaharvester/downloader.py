@@ -50,6 +50,16 @@ def _check_pdf_content(path: Path):
         raise ValueError("المحتوى الذي أعاده الخادم ليس ملف PDF صالحًا")
 
 
+def _check_video_content(path: Path, content_type: str = ""):
+    content_type = str(content_type or "").lower()
+    with Path(path).open("rb") as stream:
+        header = stream.read(2048).lstrip(b"\\xef\\xbb\\xbf \\t\\r\\n").lower()
+    if "text/html" in content_type or "application/json" in content_type:
+        raise ValueError("الخادم أعاد صفحة HTML أو JSON بدل ملف الفيديو")
+    if header.startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
+        raise ValueError("الخادم أعاد صفحة ويب بدل ملف الفيديو")
+
+
 FOLDERS = {"image": "Images", "pdf": "PDFs", "video": "Videos"}
 
 
@@ -238,6 +248,12 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                 elif kind == "pdf":
                     try:
                         _check_pdf_content(temp)
+                    except ValueError:
+                        temp.unlink(missing_ok=True)
+                        raise
+                elif kind == "video":
+                    try:
+                        _check_video_content(temp, response.headers.get("Content-Type", ""))
                     except ValueError:
                         temp.unlink(missing_ok=True)
                         raise
