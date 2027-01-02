@@ -54,6 +54,17 @@ def classify_url(url):
     if suffix in VIDEO_EXTS: return "video"
     return None
 
+def is_stream_manifest(url, content_type=""):
+    """Return True for HLS/DASH manifests, including extensionless CDN URLs."""
+    path = urlparse(url).path.lower()
+    mime = str(content_type or "").split(";", 1)[0].strip().lower()
+    return path.endswith((".m3u8", ".mpd")) or mime in {
+        "application/vnd.apple.mpegurl",
+        "application/x-mpegurl",
+        "audio/mpegurl",
+        "application/dash+xml",
+    }
+
 def validate_public_url(url):
     p = urlparse(url)
     if p.scheme not in ("http","https") or not p.hostname or p.username or p.password: return False
@@ -358,13 +369,15 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
         try:
             media_kind=_kind_from_network_response(response.url,response.headers)
             if media_kind and validate_public_url(response.url):
-                network_media.append((response.url,media_kind))
+                network_media.append((response.url,media_kind,str(response.headers.get("content-type",""))))
         except Exception:
             # A failed or opaque browser response must not stop the page scan.
             pass
-    def add_found(media_url,kind,page_url):
+    def add_found(media_url,kind,page_url,content_type=""):
         if kind not in selected: return
         item={"url":media_url,"kind":kind,"page":page_url}
+        if content_type:
+            item["content_type"]=content_type
         if media_url not in found:
             found[media_url]=item
             if on_discovered: on_discovered(item)
@@ -451,9 +464,9 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
             if network_media:
                 pending_network=network_media[:]
                 network_media.clear()
-                for network_url,network_kind in pending_network:
+                for network_url,network_kind,network_content_type in pending_network:
                     if network_kind in selected:
-                        add_found(network_url,network_kind,url)
+                        add_found(network_url,network_kind,url,network_content_type)
             for raw in media:
                 absolute=urljoin(response.url,raw); kind=classify_url(absolute)
                 if "video" in selected and is_video_page(absolute): kind="video"
