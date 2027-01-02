@@ -49,7 +49,7 @@ The Windows Actions workflow builds one `DownimgSuite.exe` containing both tools
 - Combines generic HTML extraction, Gallery-dl URL extraction, and editable per-user LinkCrawler rules.
 - Supports 1–8 parallel downloads (configurable in the UI), selected-PDF downloads, and a persistent SQLite job queue.
 - Resumes interrupted HTTP downloads when the server supports byte ranges; verifies range responses and stores SHA-256 hashes.
-- Keeps filename collisions separate rather than overwriting another downloaded file.
+- Validates downloaded image/PDF content, deduplicates identical completed files by media kind and SHA-256, and keeps filename collisions separate rather than overwriting another file.
 - Image quality limits are configurable; set a limit to `0` to disable that specific filter.
 
 The default MediaHarvester output folder is `Downloads/MediaHarvester`. Its queue database and resumable partial files are stored under the selected output folder.
