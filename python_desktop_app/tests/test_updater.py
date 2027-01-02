@@ -16,6 +16,8 @@ def test_delta_contains_only_changed_and_new_files_and_deletions(tmp_path: Path)
     target = tmp_path / "target"
     base.mkdir()
     target.mkdir()
+    (base / "version.json").write_text('{"version":"1.2.2"}', encoding="utf-8")
+    (target / "version.json").write_text('{"version":"1.2.3"}', encoding="utf-8")
     (base / "unchanged.bin").write_bytes(b"same")
     (target / "unchanged.bin").write_bytes(b"same")
     (base / "changed.bin").write_bytes(b"old")
@@ -26,11 +28,11 @@ def test_delta_contains_only_changed_and_new_files_and_deletions(tmp_path: Path)
     output = tmp_path / "delta.zip"
     manifest = build_delta(base, target, "1.2.2", "1.2.3", output)
 
-    assert {item["path"] for item in manifest["files"]} == {"changed.bin", "new.bin"}
+    assert {item["path"] for item in manifest["files"]} == {"changed.bin", "new.bin", "version.json"}
     assert manifest["deleted"] == ["removed.bin"]
     with zipfile.ZipFile(output) as archive:
         names = set(archive.namelist())
-    assert names == {"patch.json", "files/changed.bin", "files/new.bin"}
+    assert names == {"patch.json", "files/changed.bin", "files/new.bin", "files/version.json"}
 
 
 def test_apply_delta_updates_files_and_deletes_only_listed_files(tmp_path: Path):
