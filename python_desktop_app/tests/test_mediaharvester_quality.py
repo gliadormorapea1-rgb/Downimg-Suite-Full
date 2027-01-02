@@ -336,3 +336,21 @@ def test_scanner_does_not_mistake_a_login_redirect_for_a_direct_image(monkeypatc
     )
 
     assert found == []
+
+
+def test_image_validation_rejects_html_page_that_contains_inline_svg(tmp_path: Path):
+    from mediaharvester.downloader import _check_image_quality
+
+    page = tmp_path / "login.html"
+    page.write_text("<html><body><svg><path d='M0 0'/></svg>Please sign in</body></html>")
+    with pytest.raises(ImageQualityFilterError, match="سلامة الصورة"):
+        _check_image_quality(page, min_width=0, min_height=0, min_file_size_bytes=0)
+
+
+def test_pdf_validation_rejects_html_login_page(tmp_path: Path):
+    from mediaharvester.downloader import _check_pdf_content
+
+    page = tmp_path / "login.pdf"
+    page.write_text("<html><body>Please sign in</body></html>")
+    with pytest.raises(ValueError, match="ليس ملف PDF"):
+        _check_pdf_content(page)
