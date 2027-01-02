@@ -34,6 +34,10 @@ def test_audio_url_classification_and_network_mime_detection():
         {"content-type": "audio/mpegurl"},
     ) == "audio"
     assert _kind_from_network_response(
+        "https://cdn.example.test/live/audio.m3u8",
+        {"content-type": "audio/x-mpegurl"},
+    ) == "audio"
+    assert _kind_from_network_response(
         "https://cdn.example.test/live/playlist",
         {"content-type": "application/vnd.apple.mpegurl"},
     ) == "video"
