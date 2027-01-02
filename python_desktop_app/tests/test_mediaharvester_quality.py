@@ -354,3 +354,21 @@ def test_pdf_validation_rejects_html_login_page(tmp_path: Path):
     page.write_text("<html><body>Please sign in</body></html>")
     with pytest.raises(ValueError, match="ليس ملف PDF"):
         _check_pdf_content(page)
+
+
+def test_video_validation_rejects_html_login_page(tmp_path: Path):
+    from mediaharvester.downloader import _check_video_content
+
+    page = tmp_path / "login.mp4"
+    page.write_text("<!doctype html><html><body>Please sign in</body></html>")
+    with pytest.raises(ValueError, match="صفحة ويب"):
+        _check_video_content(page, "video/mp4")
+
+
+def test_video_validation_rejects_json_error_response(tmp_path: Path):
+    from mediaharvester.downloader import _check_video_content
+
+    page = tmp_path / "error.mp4"
+    page.write_text('{"error":"authentication required"}')
+    with pytest.raises(ValueError, match="HTML أو JSON"):
+        _check_video_content(page, "application/json")
