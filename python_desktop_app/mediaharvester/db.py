@@ -1,5 +1,6 @@
 from __future__ import annotations
 import sqlite3, time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -14,11 +15,22 @@ class Store:
                 error TEXT, output TEXT, sha256 TEXT, bytes INTEGER DEFAULT 0,
                 created REAL NOT NULL, updated REAL NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs(status, id)")
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
 
+    @contextmanager
     def connect(self):
+        """Commit or roll back each unit of work and always close its connection."""
         db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
-        return db
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     def add_many(self, items):
         """Insert new URLs and requeue prior failures when a later scan rediscovers them.
