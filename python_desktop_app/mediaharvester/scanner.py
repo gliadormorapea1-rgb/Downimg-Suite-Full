@@ -247,9 +247,14 @@ def _kind_from_network_response(url, headers):
             return None
         return "video"
     if content_type.startswith("audio/"):
-        # Skip common fragmented audio containers used as HLS/DASH segments.
-        if content_type in {"audio/mp4", "audio/iso.segment"}:
+        if content_type == "audio/iso.segment":
             return None
+        if content_type == "audio/mp4":
+            # audio/mp4 is also used for HLS fragments. Accept only a named track.
+            disposition = str(headers.get("content-disposition", "")).lower()
+            filename = disposition.split("filename=", 1)[-1].strip().strip('";') if "filename=" in disposition else ""
+            if classify_url(filename) != "audio":
+                return None
         return "audio"
     if content_type in {
         "application/vnd.apple.mpegurl",
@@ -293,7 +298,7 @@ def _frame_media_script():
     return """() => {
       const m=new Set();
       const add=v=>{if(!v||typeof v!=='string'||/^(data:|blob:|javascript:)/i.test(v))return;try{m.add(new URL(v,location.href).href)}catch(e){}};
-      for(const e of document.querySelectorAll('video,source,iframe,embed,object')) {
+      for(const e of document.querySelectorAll('audio,video,source,iframe,embed,object')) {
         for(const a of ['src','data','poster','data-src','data-url'])add(e.getAttribute(a));
       }
       for(const e of performance.getEntriesByType('resource'))add(e.name);
@@ -327,7 +332,7 @@ def _browser_extract(page,url,scroll_steps):
             }
             if(chosen)add(chosen,m); else if(e.currentSrc)add(e.currentSrc,m); else add(e.getAttribute('src'),m);
           }
-          for(const e of document.querySelectorAll('source,video,a,iframe,embed,object,input,button,form')) {
+          for(const e of document.querySelectorAll('audio,source,video,a,iframe,embed,object,input,button,form')) {
             const d=e.tagName==='A'?l:m;
             for(const a of ['src','href','poster','data-src','data-original','data-lazy-src','data-url','data-href','data-download-url','data-file','formaction','action','data'])add(e.getAttribute(a),d);
             for(const a of ['srcset','data-srcset','data-lazy-srcset','data-original-srcset','data-full-srcset'])add(bestSrcset(e.getAttribute(a)),m);
