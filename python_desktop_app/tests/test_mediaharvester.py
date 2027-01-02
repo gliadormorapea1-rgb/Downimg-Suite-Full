@@ -469,3 +469,34 @@ def test_selected_queue_supports_more_than_999_urls(tmp_path: Path):
     job = store.next_job(urls)
     assert job is not None
     assert job["url"] == urls[-1]
+
+
+def test_completed_files_are_deduplicated_by_kind_and_sha256(tmp_path: Path):
+    from mediaharvester.downloader import file_hash
+
+    store = Store(tmp_path / "queue.sqlite3")
+    first = {"url": "https://example.test/images/first.jpg", "kind": "image"}
+    second = {"url": "https://cdn.example.net/assets/copy.jpg", "kind": "image"}
+    store.add_many([first, second])
+
+    images = tmp_path / "Images"
+    images.mkdir()
+    first_path = images / "first.jpg"
+    second_path = images / "copy.jpg"
+    first_path.write_bytes(b"same image bytes")
+    second_path.write_bytes(b"same image bytes")
+    digest, size = file_hash(first_path)
+
+    first_job = store.next_job([first["url"]])
+    assert first_job is not None
+    assert store.finish_deduplicated(first_job["id"], first_path, digest, size) == first_path
+
+    second_job = store.next_job([second["url"]])
+    assert second_job is not None
+    reused = store.finish_deduplicated(second_job["id"], second_path, digest, size)
+
+    assert reused == first_path
+    rows = store.statuses_for_urls([first["url"], second["url"]])
+    assert rows[first["url"]]["status"] == "done"
+    assert rows[second["url"]]["status"] == "done"
+    assert store.rows()[0]["output"] == str(first_path)
