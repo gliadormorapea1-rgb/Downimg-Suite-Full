@@ -63,22 +63,19 @@ def _check_video_content(path: Path, content_type: str = ""):
 def _check_audio_content(path: Path, content_type: str = ""):
     content_type = str(content_type or "").split(";", 1)[0].strip().lower()
     with Path(path).open("rb") as stream:
-        header = stream.read(4096).lstrip(b"\\xef\\xbb\\xbf \\t\\r\\n")
-    lowered = header[:2048].lower()
+        header = stream.read(4096)
+    lowered = header[:2048].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
     if content_type in {"text/html", "application/json", "text/plain"} or lowered.startswith(
         (b"<!doctype html", b"<html", b"<head", b"<body", b"{", b"[")
     ):
         raise ValueError("الخادم أعاد صفحة ويب أو بيانات نصية بدل ملف صوت")
-    # Recognize common audio containers and codecs. A declared audio MIME type
-    # is also accepted because some valid codecs have no stable short signature.
     signatures = (
         b"ID3", b"OggS", b"fLaC", b"RIFF", b"FORM", b"MThd",
-        b"\\xff\\xfb", b"\\xff\\xf3", b"\\xff\\xf2", b"\\xff\\xf1", b"\\xff\\xf9",
+        b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xf1", b"\xff\xf9",
     )
     is_mp4 = len(header) >= 12 and header[4:8] == b"ftyp"
     if not (content_type.startswith("audio/") or any(header.startswith(x) for x in signatures) or is_mp4):
         raise ValueError("تعذر التحقق من أن المحتوى ملف صوتي صالح")
-
 
 FOLDERS = {"image": "Images", "pdf": "PDFs", "video": "Videos", "audio": "Audio"}
 
