@@ -39,7 +39,11 @@ def is_download_candidate(url, label=""):
 
 
 def is_video_page(url):
-    host = (urlparse(url).hostname or "").lower()
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    # yt-dlp can consume HLS/DASH manifests directly, not only video-site pages.
+    if parsed.path.lower().endswith((".m3u8", ".mpd")):
+        return True
     return any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS)
 
 def classify_url(url):
