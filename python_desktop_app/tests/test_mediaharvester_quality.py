@@ -291,3 +291,48 @@ def test_scanner_detects_octet_stream_using_content_disposition_filename(monkeyp
         "kind": "pdf",
         "page": "https://cdn.example.net/get?id=7",
     }]
+
+
+def test_scanner_does_not_mistake_a_login_redirect_for_a_direct_image(monkeypatch):
+    from mediaharvester import scanner
+
+    class FakeResponse:
+        def __init__(self, url, headers, body):
+            self.url = url
+            self.headers = headers
+            self.body = body
+            self._content = None
+
+        def raise_for_status(self):
+            pass
+
+        def close(self):
+            pass
+
+        def iter_content(self, _chunk_size):
+            yield self.body
+
+        @property
+        def text(self):
+            return (self._content or self.body).decode("utf-8")
+
+    def fake_get(_session, url, **_kwargs):
+        if url == "https://example.org/start":
+            return FakeResponse(
+                url, {"Content-Type": "text/html"},
+                b'<a href="https://cdn.example.net/photo.jpg">Photo</a>',
+            )
+        return FakeResponse(
+            "https://accounts.example.net/sign-in",
+            {"Content-Type": "text/html"},
+            b"<html><body>Please sign in</body></html>",
+        )
+
+    monkeypatch.setattr(scanner, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(scanner, "_safe_get", fake_get)
+    found = scanner.scan_site(
+        "https://example.org/start", {"image"}, max_pages=3, max_depth=2,
+        include_sitemap=False, render_js=False,
+    )
+
+    assert found == []
