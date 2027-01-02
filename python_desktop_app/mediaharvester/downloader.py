@@ -294,7 +294,15 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
     raise RuntimeError(str(last_error))
 
 
-def download_video_page(url, root: Path, progress=None):
+def _video_request_headers(referer=None):
+    """Build yt-dlp request headers without forwarding an unsafe referrer."""
+    headers = {"User-Agent": UA}
+    if referer and validate_public_url(referer):
+        headers["Referer"] = referer
+    return headers
+
+
+def download_video_page(url, root: Path, progress=None, referer=None):
     if not validate_public_url(url):
         raise ValueError("رابط فيديو غير صالح")
     try:
@@ -319,6 +327,7 @@ def download_video_page(url, root: Path, progress=None):
         "fragment_retries": 10, "overwrites": False, "quiet": True,
         "no_warnings": True, "keepvideo": False,
         "progress_hooks": [lambda data: progress(data) if progress else None],
+        "http_headers": _video_request_headers(referer),
     }
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)
