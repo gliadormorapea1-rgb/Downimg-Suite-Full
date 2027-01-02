@@ -344,7 +344,7 @@ def scan_site(start_url,selected,max_pages=100,max_depth=2,include_sitemap=True,
                 elif ctype.startswith("video/"): direct="video"
             if not direct and "octet-stream" in ctype:
                 disposition=response.headers.get("Content-Disposition","")
-                match=re.search(r"filename\\*?=(?:UTF-8'')?[\"']?([^;\"']+)",disposition,re.I)
+                match=re.search(r"filename\*?=(?:UTF-8'')?[\"']?([^;\"']+)",disposition,re.I)
                 if match: direct=classify_url(unquote(match.group(1).strip()))
             if direct:
                 _close_response(response)
