@@ -403,3 +403,57 @@ def test_download_resumes_when_server_caps_open_ended_range_response(monkeypatch
     assert calls == ["bytes=3-", "bytes=5-"]
     assert path.read_bytes() == b"abcdef"
     assert size == 6
+
+
+def test_selected_pdf_downloads_run_in_parallel(monkeypatch, tmp_path: Path):
+    barrier = Barrier(2)
+    started = []
+    items = [
+        {"url": "https://example.test/docs/one.pdf", "kind": "pdf", "page": "https://example.test"},
+        {"url": "https://example.test/docs/two.pdf", "kind": "pdf", "page": "https://example.test"},
+    ]
+
+    def fake_download(url, kind, root, **_kwargs):
+        started.append(url)
+        barrier.wait(timeout=4)
+        path = root / "PDFs" / Path(url).name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(url.encode("utf-8"))
+        return path, "sha256-" + Path(url).stem, path.stat().st_size
+
+    monkeypatch.setattr(worker_module, "download_file", fake_download)
+    worker = CrawlWorker([], {"pdf"}, tmp_path, selected_items=items, download_workers=2)
+    worker.run()
+
+    assert len(started) == 2
+    assert worker.store.counts().get("done") == 2
+
+
+def test_parallel_final_filename_reservations_do_not_overwrite(tmp_path: Path):
+    from mediaharvester.downloader import _reserve_final_path, file_hash
+
+    folder = tmp_path / "Images"
+    folder.mkdir()
+    preferred = folder / "same-name.jpg"
+    barrier = Barrier(3)
+
+    def publish(payload):
+        temp = folder / (payload.decode("ascii") + ".part")
+        temp.write_bytes(payload)
+        digest, _size = file_hash(temp)
+        barrier.wait()
+        final, reserved = _reserve_final_path(folder, preferred, digest)
+        if reserved:
+            temp.replace(final)
+        else:
+            temp.unlink()
+        return final
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(publish, b"first")
+        second = pool.submit(publish, b"second")
+        barrier.wait()
+        paths = [first.result(), second.result()]
+
+    assert len(set(paths)) == 2
+    assert {path.read_bytes() for path in paths} == {b"first", b"second"}
