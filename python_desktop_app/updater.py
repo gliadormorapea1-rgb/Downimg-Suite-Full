@@ -11,8 +11,6 @@ import tempfile
 import time
 import urllib.request
 import zipfile
-import tkinter as tk
-from tkinter import messagebox
 
 REPOSITORY = "gliadormorapea1-rgb/Downimg-Suite-Full"
 API_LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
@@ -25,11 +23,11 @@ def _request(url: str, destination: Path | None = None):
         headers={"User-Agent": "DownimgSuite-Updater/1.0", "Accept": "application/vnd.github+json"},
     )
     with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read()
-    if destination is not None:
-        destination.write_bytes(data)
-        return destination
-    return data
+        if destination is not None:
+            with destination.open("wb") as output:
+                shutil.copyfileobj(response, output, length=1024 * 1024)
+            return destination
+        return response.read()
 
 
 def _sha256(path: Path) -> str:
@@ -125,6 +123,9 @@ def main():
         print("يعمل محدث Downimg Suite على Windows فقط.")
         return 1
 
+    import tkinter as tk
+    from tkinter import messagebox
+
     root = tk.Tk()
     root.withdraw()
     install_dir = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent
@@ -154,7 +155,7 @@ def main():
         if not messagebox.askyesno(
             "تحديث Downimg Suite",
             f"الإصدار المثبت: {current}\nالإصدار الجديد: {latest}\n\n"
-            "سيتم تنزيل الملفات المتغيرة فقط مع الاحتفاظ بالتنزيلات والإعدادات. متابعة؟",
+            "احفظ أي عمل مفتوح أولًا. سيُغلق البرنامج، ثم تُنزّل الملفات المتغيرة فقط مع الاحتفاظ بالتنزيلات والإعدادات. متابعة؟",
         ):
             return 0
 
