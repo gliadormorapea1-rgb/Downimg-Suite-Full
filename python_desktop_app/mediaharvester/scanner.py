@@ -29,7 +29,7 @@ def is_download_candidate(url, label=""):
         if segment
     }
     query_keys = {key.lower() for key, _value in parse_qsl(parsed.query, keep_blank_values=True)}
-    label_words = set(re.findall(r"[\\w\\u0600-\\u06ff-]+", str(label).lower()))
+    label_words = set(re.findall(r"[\w\u0600-\u06ff-]+", str(label).lower()))
     return bool(
         host_labels.intersection({"download", "downloads", "files"})
         or path_segments.intersection(DOWNLOAD_PATH_TOKENS)
