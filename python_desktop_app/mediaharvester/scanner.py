@@ -283,6 +283,42 @@ def _browser_extract(page,url,scroll_steps):
           return {media:[...m],links:[...l]};
         }""")
         media.extend(data["media"]); links.extend(data["links"])
+        # Inspect same-origin and cross-origin iframe documents through Playwright's
+        # frame API; DOM queries in the top document cannot see iframe contents.
+        for frame in page.frames:
+            if frame == page.main_frame:
+                continue
+            try:
+                frame_data=frame.evaluate("""() => {
+                  const m=new Set(),l=new Set();
+                  const add=v=>{if(!v||typeof v!=='string'||/^(data:|blob:|javascript:)/i.test(v))return;try{m.add(new URL(v,location.href).href)}catch(e){}};
+                  for(const e of document.querySelectorAll('video,source,iframe,embed,object')) {
+                    for(const a of ['src','data','poster','data-src','data-url'])add(e.getAttribute(a));
+                  }
+                  for(const e of performance.getEntriesByType('resource'))add(e.name);
+                  return [...m];
+                }""")
+                media.extend(frame_data or [])
+            except Exception:
+                # Detached, blocked, or navigating frames are normal on complex sites.
+                pass
+        # Activate only controls clearly labelled as play; do not click arbitrary
+        # page buttons or attempt to defeat access controls.
+        try:
+            activated=page.evaluate("""() => {
+              const rx=/^(play|play video|watch video|تشغيل|تشغيل الفيديو)$/i;
+              const nodes=[...document.querySelectorAll('button,[role=button]')].filter(e=>{
+                const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                const label=[e.getAttribute('aria-label'),e.title,e.innerText].filter(Boolean).join(' ').trim();
+                return !e.disabled && r.width>0 && r.height>0 && s.visibility!=='hidden' && rx.test(label);
+              }).slice(0,3);
+              for(const e of nodes)e.click();
+              return nodes.length;
+            }""")
+            if activated:
+                page.wait_for_timeout(1200)
+        except Exception:
+            pass
         old=page.evaluate("document.documentElement.scrollHeight")
         page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
         page.wait_for_timeout(700)
