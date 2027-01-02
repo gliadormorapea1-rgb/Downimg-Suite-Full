@@ -185,3 +185,109 @@ def test_scanner_follows_generic_external_link_when_anchor_says_download(monkeyp
         "kind": "pdf",
         "page": "https://cdn.example.net/get?id=42",
     }]
+
+
+def test_scanner_identifies_large_media_from_headers_without_reading_file_body(monkeypatch):
+    from mediaharvester import scanner
+
+    calls = []
+    closed = []
+
+    class FakeResponse:
+        def __init__(self, url, headers, body=b"", forbid_body=False):
+            self.url = url
+            self.headers = headers
+            self.body = body
+            self.forbid_body = forbid_body
+            self._content = None
+
+        def raise_for_status(self):
+            pass
+
+        def close(self):
+            closed.append(self.url)
+
+        def iter_content(self, _chunk_size):
+            if self.forbid_body:
+                raise AssertionError("crawler must not read a large media body")
+            yield self.body
+
+        @property
+        def text(self):
+            return (self._content or self.body).decode("utf-8")
+
+    def fake_get(_session, url, **_kwargs):
+        calls.append(url)
+        if url == "https://example.org/start":
+            return FakeResponse(
+                url, {"Content-Type": "text/html"},
+                b'<a href="https://cdn.example.net/get?id=7">Download image</a>',
+            )
+        return FakeResponse(
+            url, {"Content-Type": "image/jpeg", "Content-Length": str(100 * 1024 * 1024)},
+            forbid_body=True,
+        )
+
+    monkeypatch.setattr(scanner, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(scanner, "_safe_get", fake_get)
+    found = scanner.scan_site(
+        "https://example.org/start", {"image"}, max_pages=3, max_depth=2,
+        include_sitemap=False, render_js=False,
+    )
+
+    assert calls == ["https://example.org/start", "https://cdn.example.net/get?id=7"]
+    assert found == [{
+        "url": "https://cdn.example.net/get?id=7",
+        "kind": "image",
+        "page": "https://cdn.example.net/get?id=7",
+    }]
+    assert "https://cdn.example.net/get?id=7" in closed
+
+
+def test_scanner_detects_octet_stream_using_content_disposition_filename(monkeypatch):
+    from mediaharvester import scanner
+
+    class FakeResponse:
+        def __init__(self, url, headers, body=b""):
+            self.url = url
+            self.headers = headers
+            self.body = body
+            self._content = None
+
+        def raise_for_status(self):
+            pass
+
+        def close(self):
+            pass
+
+        def iter_content(self, _chunk_size):
+            yield self.body
+
+        @property
+        def text(self):
+            return (self._content or self.body).decode("utf-8")
+
+    def fake_get(_session, url, **_kwargs):
+        if url == "https://example.org/start":
+            return FakeResponse(
+                url, {"Content-Type": "text/html"},
+                b'<a href="https://cdn.example.net/get?id=7">Download report</a>',
+            )
+        return FakeResponse(
+            url,
+            {"Content-Type": "application/octet-stream",
+             "Content-Disposition": 'attachment; filename="report.pdf"'},
+        )
+
+    monkeypatch.setattr(scanner, "validate_public_url", lambda _url: True)
+    monkeypatch.setattr(scanner, "_safe_get", fake_get)
+    found = scanner.scan_site(
+        "https://example.org/start", {"pdf"}, max_pages=3, max_depth=2,
+        include_sitemap=False, render_js=False,
+    )
+
+    assert found == [{
+        "url": "https://cdn.example.net/get?id=7",
+        "kind": "pdf",
+        "page": "https://cdn.example.net/get?id=7",
+    }]
