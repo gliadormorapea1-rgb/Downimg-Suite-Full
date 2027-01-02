@@ -46,7 +46,13 @@ class CrawlWorker(QObject):
                     min_height=self.min_height,
                     min_file_size_bytes=self.min_file_size_bytes
                 )
-            self.store.finish(job["id"],path,digest,size)
+            stored_path=self.store.finish_deduplicated(job["id"],path,digest,size)
+            if Path(path) != stored_path:
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except OSError as exc:
+                    self.log.emit(f"تعذر حذف النسخة المكررة {path}: {exc}")
+                path=stored_path
             if job["kind"]=="image":
                 try:
                     register_image(path,self.output/"AI_Dataset",source_url=job["url"],
