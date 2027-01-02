@@ -136,8 +136,9 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                     if not content_range or content_range[0] != offset:
                         raise ValueError("استجابة Range غير صالحة؛ لن يتم دمج أجزاء غير متطابقة")
                     _range_start, range_end, range_total = content_range
-                    if range_total is not None and range_end != range_total - 1:
-                        raise IOError("استجابة Range لم تصل إلى نهاية الملف؛ أُبقي الجزء لاستكماله")
+                    # A server may cap an open-ended Range response before EOF.
+                    # Persist the returned segment, then request the next range on retry.
+                    expected_segment_length = range_end - offset + 1
                     mode = "ab" if offset else "wb"
                     expected_total = range_total
                 else:
@@ -148,12 +149,17 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                     expected_total = None
 
                 length = response.headers.get("Content-Length")
+                if response.status_code != 206:
+                    expected_segment_length = int(length) if length and length.isdigit() else None
+                elif length and length.isdigit() and int(length) != expected_segment_length:
+                    raise IOError("حجم استجابة Range لا يطابق Content-Range")
                 if expected_total is None and length and length.isdigit():
                     expected_total = int(length) + offset
                 if expected_total is not None and expected_total > max_bytes:
                     raise ValueError("الملف أكبر من الحد المسموح")
 
                 downloaded = offset
+                received_this_response = 0
                 if progress:
                     progress(downloaded, expected_total)
                 with temp.open(mode) as output:
@@ -164,6 +170,7 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
                             raise ValueError("الملف أكبر من الحد المسموح")
                         output.write(chunk)
                         downloaded += len(chunk)
+                        received_this_response += len(chunk)
                         if progress:
                             progress(downloaded, expected_total)
                     output.flush()
@@ -171,6 +178,10 @@ def download_file(url, kind, root: Path, timeout=60, max_bytes=8*1024**3, retrie
 
                 if not temp.exists() or temp.stat().st_size == 0:
                     raise IOError("استجابة فارغة")
+                if expected_segment_length is not None and received_this_response != expected_segment_length:
+                    raise IOError(
+                        f"جزء HTTP غير مكتمل: {received_this_response} من {expected_segment_length} بايت"
+                    )
                 if expected_total is not None and downloaded != expected_total:
                     raise IOError(f"التنزيل غير مكتمل: {downloaded} من {expected_total} بايت")
 
