@@ -325,6 +325,47 @@ def _video_request_headers(referer=None):
     return headers
 
 
+
+def download_audio_page(url, root: Path, progress=None, referer=None):
+    """Download an audio-only page or manifest through yt-dlp without video merging."""
+    if not validate_public_url(url):
+        raise ValueError("رابط صوت غير صالح")
+    try:
+        import yt_dlp
+    except ImportError as exc:
+        raise RuntimeError("yt-dlp غير مثبت") from exc
+    folder = Path(root) / "Audio"
+    folder.mkdir(parents=True, exist_ok=True)
+    options = {
+        "outtmpl": str(folder / "%(title).180B [%(id)s].%(ext)s"),
+        "format": "bestaudio/best",
+        "noplaylist": True, "continuedl": True, "retries": 5,
+        "fragment_retries": 10, "overwrites": False, "quiet": True,
+        "no_warnings": True, "keepvideo": False,
+        "progress_hooks": [lambda data: progress(data) if progress else None],
+        "http_headers": _video_request_headers(referer),
+    }
+    with yt_dlp.YoutubeDL(options) as ydl:
+        info = ydl.extract_info(url, download=True)
+        prepared = Path(ydl.prepare_filename(info))
+        audio_id = str(info.get("id", ""))
+        matches = sorted(
+            (p for p in folder.iterdir()
+             if p.is_file() and f"[{audio_id}]" in p.name
+             and not p.name.endswith((".part", ".ytdl"))),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        ) if audio_id else []
+        audio_suffixes = {".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac", ".webm", ".mka"}
+        path = next((p for p in matches if p.suffix.lower() in audio_suffixes), None)
+        if path is None and prepared.exists():
+            path = prepared
+        if path is None or not path.exists():
+            raise RuntimeError("yt-dlp لم ينتج ملف صوت مكتملًا")
+        digest, size = file_hash(path)
+        return path, digest, size
+
+
 def download_video_page(url, root: Path, progress=None, referer=None):
     if not validate_public_url(url):
         raise ValueError("رابط فيديو غير صالح")
