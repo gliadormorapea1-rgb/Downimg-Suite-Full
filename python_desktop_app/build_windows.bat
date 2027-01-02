@@ -52,7 +52,8 @@ echo [6/7] Building standalone updater...
 if errorlevel 1 goto :error
 
 echo [7/7] Writing app version and building installer...
-echo {"version":"1.2.2"} > "dist\DownimgSuite\version.json"
+if not defined APP_VERSION set "APP_VERSION=1.2.2"
+echo {"version":"%APP_VERSION%"} > "dist\DownimgSuite\version.json"
 set "ISCC="
 if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
